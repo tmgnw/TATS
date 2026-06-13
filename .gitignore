@@ -1,0 +1,19 @@
+# Gradle build output
+.gradle/
+build/
+
+# macOS
+.DS_Store
+
+# Crash / logs
+*.log
+hs_err_pid*.log
+replay_pid*.log
+
+# IDEs
+.idea/
+*.iml
+.vscode/
+
+# Runtime workspace (TATS projects live OUTSIDE the repo, e.g. ~/Documents/TATS)
+workspace/

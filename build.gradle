@@ -1,0 +1,53 @@
+plugins {
+    id 'application'
+}
+
+group = 'com.bni'
+version = '0.1.0'
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    // Web automation: record (inject JS) + playback. Bundles Selenium Manager
+    // which auto-downloads the matching browser driver, so no manual chromedriver.
+    implementation 'org.seleniumhq.selenium:selenium-java:4.21.0'
+
+    // Run the generated .groovy scripts in-process via GroovyShell.
+    implementation 'org.apache.groovy:groovy:4.0.21'
+
+    // Persist test cases as JSON.
+    implementation 'com.google.code.gson:gson:2.11.0'
+
+    // Read Excel (.xlsx/.xls) data files for data-driven runs.
+    implementation 'org.apache.poi:poi-ooxml:5.2.5'
+
+    // Generate PDF reports from the HTML report.
+    implementation 'com.openhtmltopdf:openhtmltopdf-pdfbox:1.0.10'
+
+    // Global mouse/keyboard capture for the desktop recorder (macOS/Win/Linux).
+    implementation 'com.github.kwhat:jnativehook:2.2.2'
+
+    // JNA — call the macOS Accessibility (AX) API to capture desktop objects.
+    implementation 'net.java.dev.jna:jna:5.14.0'
+
+    // SLF4J binding (Selenium) + route POI's log4j2 logging through SLF4J.
+    implementation 'org.slf4j:slf4j-simple:2.0.13'
+    implementation 'org.apache.logging.log4j:log4j-to-slf4j:2.23.1'
+}
+
+application {
+    mainClass = 'com.bni.tats.App'
+}
+
+// Keep SLF4J Simple at WARN so the Run Log isn't flooded by Selenium internals.
+tasks.named('run') {
+    standardInput = System.in
+    jvmArgs = ['-Dorg.slf4j.simpleLogger.defaultLogLevel=warn']
+}
