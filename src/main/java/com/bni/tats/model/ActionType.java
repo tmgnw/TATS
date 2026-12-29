@@ -11,6 +11,10 @@ public enum ActionType {
     SET_TEXT,
     /** Choose an option in a &lt;select&gt; by its value attribute. */
     SELECT,
+    /** Confirm a native JS dialog (value = the text it is expected to show). */
+    ALERT_ACCEPT,
+    /** Cancel a native JS dialog (value = the text it is expected to show). */
+    ALERT_DISMISS,
 
     // ---- Desktop (macOS) ----
     /** Bring a desktop application to the front (value = app name). */
