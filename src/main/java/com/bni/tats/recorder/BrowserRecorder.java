@@ -6,7 +6,11 @@ import com.bni.tats.model.ActionType;
 import com.bni.tats.model.Browser;
 import com.bni.tats.model.Step;
 import org.openqa.selenium.JavascriptExecutor;
+import org.openqa.selenium.NoAlertPresentException;
+import org.openqa.selenium.UnhandledAlertException;
 import org.openqa.selenium.WebDriver;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -17,6 +21,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * Drives Chrome via Selenium for recording. Injects {@code recorder.js} into every
@@ -30,32 +35,54 @@ public class BrowserRecorder {
             "if (window.__recorder) { window.__recorder.events = []; }" +
             "return e;";
 
+    private static final Logger LOG = LoggerFactory.getLogger(BrowserRecorder.class);
+
     private final Consumer<Step> onStep;
-    private final Browser browser;
     private final String recorderJs;
+    private final Supplier<WebDriver> driverFactory;
 
     private volatile WebDriver driver;
     private volatile boolean recording;
     private ScheduledExecutorService poller;
+    /** Text of the dialog already recorded, so one dialog yields one step. */
+    private String pendingDialogText;
 
     public BrowserRecorder(Browser browser, Consumer<Step> onStep) {
-        this.browser = browser;
+        this(browser, onStep, () -> WebDriverFactory.create(browser, PromptBehaviour.IGNORE));
+    }
+
+    /** Visible for tests: supply the driver instead of building one from {@code browser}. */
+    BrowserRecorder(Browser browser, Consumer<Step> onStep, Supplier<WebDriver> driverFactory) {
         this.onStep = onStep;
+        this.driverFactory = driverFactory;
         this.recorderJs = loadResource("/recorder.js");
     }
 
     /** Launch the chosen browser, navigate to {@code url} (if any) and capture events. */
     public void start(String url) {
-        driver = WebDriverFactory.create(browser, PromptBehaviour.IGNORE);
-        driver.manage().window().maximize();
+        openAndInject(url);
+        startPolling();
+    }
+
+    /**
+     * Open the browser on {@code url} and inject the page recorder, without starting
+     * the background poller. A dialog fired during load blocks injection; the first
+     * poll that finds no dialog retries it.
+     */
+    void openAndInject(String url) {
+        driver = driverFactory.get();
+        quietly(() -> driver.manage().window().maximize());
 
         if (url != null && !url.isBlank() && !url.trim().equals("https://")) {
-            driver.get(url.trim());
-            onStep.accept(new Step(ActionType.OPEN, "", url.trim(), "Open " + url.trim()));
+            String target = url.trim();
+            quietly(() -> driver.get(target));
+            onStep.accept(new Step(ActionType.OPEN, "", target, "Open " + target));
         }
-        injectRecorder();
-
+        quietly(this::injectRecorder);
         recording = true;
+    }
+
+    void startPolling() {
         poller = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "recorder-poller");
             t.setDaemon(true);
@@ -64,12 +91,28 @@ public class BrowserRecorder {
         poller.scheduleWithFixedDelay(this::poll, 300, 300, TimeUnit.MILLISECONDS);
     }
 
+    private static void quietly(Runnable action) {
+        try {
+            action.run();
+        } catch (Exception ignored) {
+            // a dialog may be open, or the page may be mid-navigation
+        }
+    }
+
     public boolean isRecording() {
         return recording;
     }
 
-    /** Drain captured events from the page. Runs sequentially on the poller thread. */
-    private void poll() {
+    /**
+     * Record an open native dialog, otherwise drain captured DOM events. Runs
+     * sequentially on the poller thread.
+     *
+     * <p>A dialog is handled first and alone: every WebDriver command other than the
+     * alert API fails while one is open, and issuing one would discard the dialog
+     * before the user has answered it. The dialog is left open — the user closes it —
+     * so {@code pendingDialogText} keeps one dialog from being recorded on every poll.
+     */
+    void poll() {
         if (!recording) {
             return;
         }
@@ -77,6 +120,17 @@ public class BrowserRecorder {
         if (d == null) {
             return;
         }
+
+        String dialog = dialogTextOrNull(d);
+        if (dialog != null) {
+            if (!dialog.equals(pendingDialogText)) {
+                pendingDialogText = dialog;
+                onStep.accept(new Step(ActionType.ALERT_ACCEPT, "", dialog, "Dialog: " + dialog));
+            }
+            return;
+        }
+        pendingDialogText = null;
+
         try {
             ensureInjected(d);
             Object raw = ((JavascriptExecutor) d).executeScript(DRAIN_JS);
@@ -87,8 +141,20 @@ public class BrowserRecorder {
                     }
                 }
             }
+        } catch (UnhandledAlertException ex) {
+            LOG.warn("A native dialog opened and closed between polls; it was not recorded as a step.");
         } catch (Exception ex) {
             // Page is probably mid-navigation; the next poll will recover.
+        }
+    }
+
+    private static String dialogTextOrNull(WebDriver d) {
+        try {
+            return d.switchTo().alert().getText();
+        } catch (NoAlertPresentException e) {
+            return null;
+        } catch (Exception e) {
+            return null; // driver not ready, or the dialog vanished mid-read
         }
     }
 
