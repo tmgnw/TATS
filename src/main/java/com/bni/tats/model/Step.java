@@ -12,6 +12,7 @@ public class Step {
     private String axRole = "";   // desktop object: Accessibility role (e.g. AXButton)
     private String axTitle = "";  // desktop object: title/description
     private String axId = "";     // desktop object: AXIdentifier (best locator)
+    private String promptText;    // ALERT_* on a prompt(): the text to type, else null
 
     public Step() {
     }
@@ -29,6 +30,14 @@ public class Step {
         s.x = x;
         s.y = y;
         return s;
+    }
+
+    public String getPromptText() {
+        return promptText;
+    }
+
+    public void setPromptText(String promptText) {
+        this.promptText = promptText;
     }
 
     public int getX() {

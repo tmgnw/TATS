@@ -1,12 +1,15 @@
 package com.bni.tats.exec;
 
+import com.bni.tats.model.ActionType;
 import com.bni.tats.model.Browser;
 import com.bni.tats.model.Step;
 import com.bni.tats.report.IterationResult;
 import com.bni.tats.report.StepResult;
+import org.openqa.selenium.Alert;
 import org.openqa.selenium.By;
 import org.openqa.selenium.JavascriptExecutor;
 import org.openqa.selenium.OutputType;
+import org.openqa.selenium.TimeoutException;
 import org.openqa.selenium.TakesScreenshot;
 import org.openqa.selenium.WebDriver;
 import org.openqa.selenium.WebElement;
@@ -26,6 +29,7 @@ import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
 
 /**
@@ -47,6 +51,21 @@ public class StepExecutor {
     private static final int WAIT_SECONDS = 15;
     private static final int SHOT_WIDTH = 760;
 
+    private final BiFunction<Browser, PromptBehaviour, WebDriver> driverFactory;
+
+    public StepExecutor() {
+        this(WebDriverFactory::create);
+    }
+
+    /** Visible for tests: supply the driver instead of building one from {@code browser}. */
+    StepExecutor(BiFunction<Browser, PromptBehaviour, WebDriver> driverFactory) {
+        this.driverFactory = driverFactory;
+    }
+
+    private static boolean isDialogStep(ActionType action) {
+        return action == ActionType.ALERT_ACCEPT || action == ActionType.ALERT_DISMISS;
+    }
+
     public IterationResult runOnce(List<Step> steps, Map<String, String> row, Browser browser,
                                    String shotPrefix, Path shotDir, Consumer<String> log) {
         IterationResult iter = new IterationResult();
@@ -55,7 +74,11 @@ public class StepExecutor {
         WebDriver driver = null;
         boolean failed = false;
         try {
-            driver = WebDriverFactory.create(browser, true);
+            // Only leave dialogs alone when a step actually inspects one. Without a
+            // dialog step the run keeps the old accept-and-carry-on behaviour exactly.
+            boolean inspectsDialogs = steps.stream().anyMatch(s -> isDialogStep(s.getAction()));
+            driver = driverFactory.apply(browser,
+                    inspectsDialogs ? PromptBehaviour.IGNORE : PromptBehaviour.ACCEPT);
             driver.manage().window().maximize();
             WebDriverWait wait = new WebDriverWait(driver, Duration.ofSeconds(WAIT_SECONDS));
 
@@ -78,7 +101,9 @@ public class StepExecutor {
                 long s0 = System.nanoTime();
                 String shotName = shotPrefix + "_step" + i;
                 try {
-                    acceptAlerts(driver);
+                    if (!isDialogStep(step.getAction())) {
+                        acceptAlerts(driver); // sweep a stray dialog no step accounts for
+                    }
                     switch (step.getAction()) {
                         case OPEN -> {
                             driver.get(sr.value);
@@ -110,6 +135,25 @@ public class StepExecutor {
                             scrollTo(driver, el);
                             new Select(el).selectByValue(sr.value);
                             sr.imageBase64 = screenshot(driver, shotDir, shotName); // after select
+                        }
+                        case ALERT_ACCEPT, ALERT_DISMISS -> {
+                            Alert alert = awaitDialog(wait, sr.value);
+                            String actual = alert.getText();
+                            if (!actual.trim().equals(sr.value.trim())) {
+                                closeQuietly(alert, step.getAction());
+                                throw new IllegalStateException("Dialog text did not match. Expected \""
+                                        + sr.value.trim() + "\" but the dialog showed \"" + actual.trim() + "\"");
+                            }
+                            String typed = step.getPromptText();
+                            if (typed != null && !typed.isEmpty()) {
+                                alert.sendKeys(typed);
+                            }
+                            if (step.getAction() == ActionType.ALERT_DISMISS) {
+                                alert.dismiss();
+                            } else {
+                                alert.accept();
+                            }
+                            sr.imageBase64 = screenshot(driver, shotDir, shotName); // dialog is gone; a native one never shows up in a screenshot anyway
                         }
                     }
                     sr.status = "PASS";
@@ -147,6 +191,32 @@ public class StepExecutor {
         iter.passed = !failed;
         iter.durationMs = (System.nanoTime() - t0) / 1_000_000;
         return iter;
+    }
+
+    private static Alert awaitDialog(WebDriverWait wait, String expected) {
+        try {
+            return wait.until(ExpectedConditions.alertIsPresent());
+        } catch (TimeoutException e) {
+            throw new IllegalStateException("No dialog appeared within " + WAIT_SECONDS
+                    + "s; expected one showing \"" + expected.trim() + "\"");
+        }
+    }
+
+    /**
+     * Close a dialog whose text did not match, the same way the step asked for. A
+     * dismiss step that accepted here would answer the page's confirm() with true —
+     * going through with the very action the failing step meant to cancel.
+     */
+    private static void closeQuietly(Alert alert, ActionType action) {
+        try {
+            if (action == ActionType.ALERT_DISMISS) {
+                alert.dismiss();
+            } else {
+                alert.accept();
+            }
+        } catch (Exception ignored) {
+            // leave it to the next step's sweep
+        }
     }
 
     private void acceptAlerts(WebDriver driver) {

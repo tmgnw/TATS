@@ -356,5 +356,7 @@ git commit -m "docs: document native dialog support"
 ## Keterbatasan yang disengaja
 
 - WebDriver tidak bisa membedakan `alert`, `confirm`, dan `prompt`, dan tidak bisa tahu pengguna menekan OK atau Cancel. Semua dialog direkam sebagai `ALERT_ACCEPT`; untuk menguji Cancel, ubah step itu jadi `ALERT_DISMISS` di tabel.
-- Dialog yang ditutup lebih cepat dari satu siklus poll (300 ms) tidak terekam. Peringatannya hanya muncul di konsol tempat TATS dijalankan, tidak di panel Run Log.
+- Dialog yang ditutup lebih cepat dari satu siklus poll (300 ms) tidak terekam, **tanpa peringatan apa pun**. Rencana semula menjanjikan peringatan slf4j; ternyata kasus itu tidak terdeteksi sama sekali dari sisi Java — `switchTo().alert()` hanya melihat dialog yang masih terbuka — sehingga peringatannya dihapus dan keterbatasannya didokumentasikan di README.
+- Dua dialog berteks identik beruntun hanya tercatat satu step: API alert tidak bisa membedakan "dialog yang sama masih terbuka" dari "dialog kedua yang identik".
+- `ALERT_DISMISS` dan `promptText` belum punya kontrol di UI (Global Constraint melarang menyentuh `ui/`), jadi keduanya baru bisa dipakai dengan menyunting berkas JSON test case. README menyebutkan ini apa adanya.
 - Safari belum diuji. Penanganan dialognya berbeda dari Chromium.
