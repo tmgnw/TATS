@@ -17,3 +17,6 @@ replay_pid*.log
 
 # Runtime workspace (TATS projects live OUTSIDE the repo, e.g. ~/Documents/TATS)
 workspace/
+
+# Claude Code worktrees
+.claude/worktrees/
