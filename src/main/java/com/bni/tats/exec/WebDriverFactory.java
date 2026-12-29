@@ -30,58 +30,58 @@ public final class WebDriverFactory {
     private WebDriverFactory() {
     }
 
-    public static WebDriver create(Browser browser, boolean acceptAlerts) {
+    public static WebDriver create(Browser browser, PromptBehaviour prompts) {
         switch (browser) {
             case CHROME -> {
-                ChromeOptions o = new ChromeOptions();
-                if (acceptAlerts) {
-                    o.setUnhandledPromptBehaviour(UnexpectedAlertBehaviour.ACCEPT);
-                }
-                return new ChromeDriver(o);
+                return new ChromeDriver(chromeOptions(prompts));
             }
             case EDGE -> {
                 EdgeOptions o = new EdgeOptions();
-                if (acceptAlerts) {
-                    o.setUnhandledPromptBehaviour(UnexpectedAlertBehaviour.ACCEPT);
-                }
+                o.setUnhandledPromptBehaviour(capabilityFor(prompts));
                 return new EdgeDriver(o);
             }
             case FIREFOX -> {
                 FirefoxOptions o = new FirefoxOptions();
-                if (acceptAlerts) {
-                    o.setUnhandledPromptBehaviour(UnexpectedAlertBehaviour.ACCEPT);
-                }
+                o.setUnhandledPromptBehaviour(capabilityFor(prompts));
                 return new FirefoxDriver(o);
             }
             case SAFARI -> {
                 SafariOptions o = new SafariOptions();
-                if (acceptAlerts) {
-                    o.setUnhandledPromptBehaviour(UnexpectedAlertBehaviour.ACCEPT);
-                }
+                o.setUnhandledPromptBehaviour(capabilityFor(prompts));
                 return new SafariDriver(o);
             }
             case OPERA -> {
-                return chromiumWithBinary(browser.label(), acceptAlerts,
+                return chromiumWithBinary(browser.label(), prompts,
                         findBinaryIn("/Applications/Opera.app"));
             }
             case PRISMA_ACCESS -> {
-                return chromiumWithBinary(browser.label(), acceptAlerts,
+                return chromiumWithBinary(browser.label(), prompts,
                         findBinaryIn("/Applications/Prisma Access Browser.app", "/Applications/Prisma Access.app"));
             }
             default -> throw new IllegalArgumentException("Unsupported browser: " + browser);
         }
     }
 
-    private static WebDriver chromiumWithBinary(String name, boolean acceptAlerts, String binary) {
+    /** Chrome's options for {@code prompts}. Exposed so the wiring can be asserted. */
+    static ChromeOptions chromeOptions(PromptBehaviour prompts) {
+        ChromeOptions o = new ChromeOptions();
+        o.setUnhandledPromptBehaviour(capabilityFor(prompts));
+        return o;
+    }
+
+    private static UnexpectedAlertBehaviour capabilityFor(PromptBehaviour prompts) {
+        return prompts == PromptBehaviour.IGNORE
+                ? UnexpectedAlertBehaviour.IGNORE
+                : UnexpectedAlertBehaviour.ACCEPT;
+    }
+
+    private static WebDriver chromiumWithBinary(String name, PromptBehaviour prompts, String binary) {
         if (binary == null) {
             throw new IllegalStateException(name + " was not found under /Applications. "
                     + "Install it, or it may not expose a Chromium binary this tool can drive.");
         }
-        ChromeOptions o = new ChromeOptions();
+        ChromeOptions o = chromeOptions(prompts);
         o.setBinary(binary);
-        if (acceptAlerts) {
-            o.setUnhandledPromptBehaviour(UnexpectedAlertBehaviour.ACCEPT);
-        }
         return new ChromeDriver(o);
     }
 

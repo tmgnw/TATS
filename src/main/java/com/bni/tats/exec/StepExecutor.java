@@ -55,7 +55,7 @@ public class StepExecutor {
         WebDriver driver = null;
         boolean failed = false;
         try {
-            driver = WebDriverFactory.create(browser, true);
+            driver = WebDriverFactory.create(browser, PromptBehaviour.ACCEPT);
             driver.manage().window().maximize();
             WebDriverWait wait = new WebDriverWait(driver, Duration.ofSeconds(WAIT_SECONDS));
 

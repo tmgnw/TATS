@@ -1,5 +1,6 @@
 package com.bni.tats.recorder;
 
+import com.bni.tats.exec.PromptBehaviour;
 import com.bni.tats.exec.WebDriverFactory;
 import com.bni.tats.model.ActionType;
 import com.bni.tats.model.Browser;
@@ -45,7 +46,7 @@ public class BrowserRecorder {
 
     /** Launch the chosen browser, navigate to {@code url} (if any) and capture events. */
     public void start(String url) {
-        driver = WebDriverFactory.create(browser, false);
+        driver = WebDriverFactory.create(browser, PromptBehaviour.IGNORE);
         driver.manage().window().maximize();
 
         if (url != null && !url.isBlank() && !url.trim().equals("https://")) {
