@@ -40,6 +40,10 @@ dependencies {
     // SLF4J binding (Selenium) + route POI's log4j2 logging through SLF4J.
     implementation 'org.slf4j:slf4j-simple:2.0.13'
     implementation 'org.apache.logging.log4j:log4j-to-slf4j:2.23.1'
+
+    // Tests: JUnit 5. Browser-backed tests drive a real headless Chrome.
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
 application {
@@ -50,4 +54,12 @@ application {
 tasks.named('run') {
     standardInput = System.in
     jvmArgs = ['-Dorg.slf4j.simpleLogger.defaultLogLevel=warn']
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
+    testLogging {
+        events 'passed', 'failed', 'skipped'
+        exceptionFormat = 'short'
+    }
 }

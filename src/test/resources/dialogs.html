@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Dialog fixture</title></head>
+<body>
+<button id="fire-alert" onclick="alert('Ditambahkan ke keranjang!')">alert</button>
+<button id="fire-confirm" onclick="record(confirm('Hapus item ini?'))">confirm</button>
+<button id="fire-prompt" onclick="record(prompt('Masukkan kode kupon'))">prompt</button>
+<button id="fire-two" onclick="alert('Pertama'); alert('Kedua')">two alerts</button>
+<div id="result"></div>
+<script>
+  // Both sinks are read by tests: window.__r via executeScript, #result via WebElement.
+  function record(v) {
+    window.__r = v;
+    document.getElementById('result').textContent = String(v);
+  }
+</script>
+</body>
+</html>
