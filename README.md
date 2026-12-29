@@ -90,15 +90,25 @@ are selectable (the project is created) but their modules are not implemented ye
    - Any of these regenerates the `.groovy` script **automatically**.
 4. **Native dialogs** (`alert` / `confirm` / `prompt`) are recorded for you. When one
    pops up, TATS adds an `ALERT_ACCEPT` step whose **Value** is the text the dialog
-   showed; close the dialog yourself and carry on recording. On playback the step
-   waits for the dialog, compares the text (ignoring surrounding whitespace) and
-   fails the run if it is missing or different — so an "Added to cart" alert is
-   actually tested, not swallowed. To test the Cancel branch of a `confirm()`,
-   change the step's Action to `ALERT_DISMISS`; to answer a `prompt()`, put the
-   text to type in the step's `promptText`. WebDriver cannot tell the three dialog
-   kinds apart, nor which button you pressed, so every dialog is recorded as
-   `ALERT_ACCEPT` for you to adjust. A dialog you close faster than the recorder's
-   300 ms poll is missed — a warning goes to the console TATS was launched from.
+   showed; close the dialog yourself and carry on recording. You can edit that Value
+   inline like any other. On playback the step waits for the dialog, compares the
+   text (ignoring surrounding whitespace) and fails the run if it is missing or
+   different — so an "Added to cart" alert is actually tested, not swallowed.
+
+   Four limits worth knowing, all of them consequences of what WebDriver exposes:
+
+   - **Every dialog is recorded as `ALERT_ACCEPT`.** WebDriver cannot tell an
+     `alert` from a `confirm` or a `prompt`, nor which button you pressed.
+   - **Testing the Cancel branch, or answering a `prompt()`, needs a hand edit.**
+     There is no UI control for either yet: close the project, edit
+     `<project>/test-cases/<name>.json`, change `"action"` to `"ALERT_DISMISS"`
+     or add `"promptText": "…"` to the step, then reopen the project.
+   - **A dialog you close faster than the recorder's 300 ms poll is missed**, with
+     no warning — the step simply is not there. Check the steps table after
+     recording a flow that pops dialogs.
+   - **Two dialogs showing the identical text, back to back, record as one step.**
+     The alert API cannot distinguish "the same dialog is still open" from "an
+     identical second dialog opened".
 5. *(Optional)* **Attach Excel…** a data file, then put `${columnName}` in step
    values (double-click a Value cell). The run repeats once per data row.
 6. **Save** the recording as a **test case** using the **Save** button in the

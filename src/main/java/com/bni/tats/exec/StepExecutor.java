@@ -140,7 +140,7 @@ public class StepExecutor {
                             Alert alert = awaitDialog(wait, sr.value);
                             String actual = alert.getText();
                             if (!actual.trim().equals(sr.value.trim())) {
-                                closeQuietly(alert);
+                                closeQuietly(alert, step.getAction());
                                 throw new IllegalStateException("Dialog text did not match. Expected \""
                                         + sr.value.trim() + "\" but the dialog showed \"" + actual.trim() + "\"");
                             }
@@ -202,9 +202,18 @@ public class StepExecutor {
         }
     }
 
-    private static void closeQuietly(Alert alert) {
+    /**
+     * Close a dialog whose text did not match, the same way the step asked for. A
+     * dismiss step that accepted here would answer the page's confirm() with true —
+     * going through with the very action the failing step meant to cancel.
+     */
+    private static void closeQuietly(Alert alert, ActionType action) {
         try {
-            alert.accept();
+            if (action == ActionType.ALERT_DISMISS) {
+                alert.dismiss();
+            } else {
+                alert.accept();
+            }
         } catch (Exception ignored) {
             // leave it to the next step's sweep
         }

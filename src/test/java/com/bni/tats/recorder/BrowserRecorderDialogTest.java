@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.openqa.selenium.By;
 import org.openqa.selenium.UnexpectedAlertBehaviour;
 import org.openqa.selenium.WebDriver;
+import org.openqa.selenium.WebDriverException;
 import org.openqa.selenium.chrome.ChromeDriver;
 import org.openqa.selenium.chrome.ChromeOptions;
 
@@ -15,6 +16,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -102,6 +104,18 @@ class BrowserRecorderDialogTest {
         recorder.poll();
 
         assertEquals("Selamat datang", onlyDialogStep().getValue());
+    }
+
+    @Test
+    void reportsAnUnusableStartUrl() {
+        ChromeOptions o = new ChromeOptions();
+        o.addArguments("--headless=new");
+        o.setUnhandledPromptBehaviour(UnexpectedAlertBehaviour.IGNORE);
+        driver = new ChromeDriver(o);
+        BrowserRecorder recorder = new BrowserRecorder(Browser.CHROME, recorded::add, () -> driver);
+
+        assertThrows(WebDriverException.class, () -> recorder.openAndInject("notaurl"),
+                "a start URL the browser cannot open must reach the user, not be swallowed");
     }
 
     private BrowserRecorder open(String resource) {

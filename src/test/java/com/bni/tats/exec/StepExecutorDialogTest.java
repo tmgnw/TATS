@@ -7,9 +7,14 @@ import com.bni.tats.report.IterationResult;
 import com.bni.tats.report.StepResult;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.openqa.selenium.JavascriptExecutor;
+import org.openqa.selenium.TakesScreenshot;
+import org.openqa.selenium.WebDriver;
 import org.openqa.selenium.chrome.ChromeDriver;
 import org.openqa.selenium.chrome.ChromeOptions;
 
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -26,6 +31,20 @@ class StepExecutorDialogTest {
     Path shots;
 
     private final List<PromptBehaviour> behavioursUsed = new ArrayList<>();
+    private boolean keepDriverOpen;
+    private WebDriver lastDriver;
+
+    @org.junit.jupiter.api.AfterEach
+    void closeKeptDriver() {
+        if (lastDriver != null) {
+            try {
+                lastDriver.quit();
+            } catch (Exception ignored) {
+                // already gone
+            }
+            lastDriver = null;
+        }
+    }
 
     @Test
     void passesWhenDialogTextMatches() {
@@ -102,6 +121,19 @@ class StepExecutorDialogTest {
         assertEquals(List.of(PromptBehaviour.IGNORE), behavioursUsed);
     }
 
+    @Test
+    void aFailingDismissDoesNotAnswerThePageWithTrue() {
+        keepDriverOpen = true;
+
+        IterationResult r = run(
+                open(), click("fire-confirm"),
+                dialog(ActionType.ALERT_DISMISS, "Teks yang salah", null));
+
+        assertEquals("FAIL", r.steps.get(2).status);
+        assertEquals("false", lastDriver.findElement(org.openqa.selenium.By.id("result")).getText(),
+                "a dismiss step that fails must still cancel, not confirm the page's action");
+    }
+
     // --- helpers -------------------------------------------------------------
 
     private IterationResult run(Step... steps) {
@@ -113,9 +145,31 @@ class StepExecutorDialogTest {
                     prompts == PromptBehaviour.IGNORE
                             ? org.openqa.selenium.UnexpectedAlertBehaviour.IGNORE
                             : org.openqa.selenium.UnexpectedAlertBehaviour.ACCEPT);
-            return new ChromeDriver(o);
+            WebDriver real = new ChromeDriver(o);
+            if (!keepDriverOpen) {
+                return real;
+            }
+            lastDriver = real;
+            return surviveQuit(real);
         });
         return exec.runOnce(List.of(steps), Map.of(), Browser.CHROME, "t", shots, msg -> { });
+    }
+
+    /** A driver whose quit() is ignored, so a test can inspect the page after the run. */
+    private static WebDriver surviveQuit(WebDriver real) {
+        return (WebDriver) Proxy.newProxyInstance(
+                StepExecutorDialogTest.class.getClassLoader(),
+                new Class<?>[]{WebDriver.class, JavascriptExecutor.class, TakesScreenshot.class},
+                (proxy, method, args) -> {
+                    if ("quit".equals(method.getName())) {
+                        return null;
+                    }
+                    try {
+                        return method.invoke(real, args);
+                    } catch (InvocationTargetException e) {
+                        throw e.getCause();
+                    }
+                });
     }
 
     private static void assertAllPassed(IterationResult r) {

@@ -9,8 +9,6 @@ import org.openqa.selenium.JavascriptExecutor;
 import org.openqa.selenium.NoAlertPresentException;
 import org.openqa.selenium.UnhandledAlertException;
 import org.openqa.selenium.WebDriver;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -34,8 +32,6 @@ public class BrowserRecorder {
             "var e = (window.__recorder && window.__recorder.events) ? window.__recorder.events : [];" +
             "if (window.__recorder) { window.__recorder.events = []; }" +
             "return e;";
-
-    private static final Logger LOG = LoggerFactory.getLogger(BrowserRecorder.class);
 
     private final Consumer<Step> onStep;
     private final String recorderJs;
@@ -75,7 +71,7 @@ public class BrowserRecorder {
 
         if (url != null && !url.isBlank() && !url.trim().equals("https://")) {
             String target = url.trim();
-            quietly(() -> driver.get(target));
+            navigate(target);
             onStep.accept(new Step(ActionType.OPEN, "", target, "Open " + target));
         }
         quietly(this::injectRecorder);
@@ -89,6 +85,20 @@ public class BrowserRecorder {
             return t;
         });
         poller.scheduleWithFixedDelay(this::poll, 300, 300, TimeUnit.MILLISECONDS);
+    }
+
+    /**
+     * Navigate, tolerating only the one failure this class causes itself: a dialog
+     * fired during load leaves a prompt open, which {@code poll()} then records.
+     * Everything else — a URL the browser rejects, a browser that will not drive —
+     * propagates, so the user sees it instead of recording against a blank page.
+     */
+    private void navigate(String target) {
+        try {
+            driver.get(target);
+        } catch (UnhandledAlertException ignored) {
+            // a dialog opened while the page was loading
+        }
     }
 
     private static void quietly(Runnable action) {
@@ -141,8 +151,6 @@ public class BrowserRecorder {
                     }
                 }
             }
-        } catch (UnhandledAlertException ex) {
-            LOG.warn("A native dialog opened and closed between polls; it was not recorded as a step.");
         } catch (Exception ex) {
             // Page is probably mid-navigation; the next poll will recover.
         }
