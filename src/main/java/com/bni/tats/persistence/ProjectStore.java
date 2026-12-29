@@ -48,6 +48,13 @@ public class ProjectStore {
         return p;
     }
 
+    /** Rewrite a project's descriptor (e.g. after changing its API collection path). */
+    public void save(Project p) throws IOException {
+        if (p.getRoot() != null) {
+            Files.writeString(p.getRoot().resolve(DESCRIPTOR), gson.toJson(p), StandardCharsets.UTF_8);
+        }
+    }
+
     public boolean isProjectDir(Path dir) {
         return dir != null && Files.isRegularFile(dir.resolve(DESCRIPTOR));
     }

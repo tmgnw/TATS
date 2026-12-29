@@ -159,9 +159,13 @@ public class LauncherWindow extends JFrame {
                 setVisible(false);
                 new DesktopMainWindow(p, backToLauncher).setVisible(true);
             }
+            case API -> {
+                setVisible(false);
+                new ApiMainWindow(p, backToLauncher).setVisible(true);
+            }
             default -> JOptionPane.showMessageDialog(this,
-                    "The " + p.getType().label() + " module is not implemented yet — only Web and Desktop "
-                            + "are available so far.\nThe project folder has been created at:\n" + p.getRoot(),
+                    "The " + p.getType().label() + " module is not implemented yet.\n"
+                            + "The project folder has been created at:\n" + p.getRoot(),
                     "Coming soon", JOptionPane.INFORMATION_MESSAGE);
         }
     }

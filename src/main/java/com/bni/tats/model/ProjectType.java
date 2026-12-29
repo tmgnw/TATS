@@ -3,7 +3,7 @@ package com.bni.tats.model;
 /** Project platform, à la Katalon. Only WEB is implemented so far. */
 public enum ProjectType {
     WEB("Web", true),
-    API("API/Web Service", false),
+    API("API/Web Service", true),
     DESKTOP("Desktop", true),
     MOBILE("Mobile", false);
 

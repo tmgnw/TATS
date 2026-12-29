@@ -14,6 +14,8 @@ public class Project {
     private String name;
     private ProjectType type = ProjectType.WEB;
     private String description;
+    private String apiCollectionPath;   // API projects: imported Postman collection
+    private String apiEnvironmentPath;  // API projects: imported Postman environment
     private transient Path root;
 
     public String getName() {
@@ -38,6 +40,22 @@ public class Project {
 
     public void setDescription(String description) {
         this.description = description;
+    }
+
+    public String getApiCollectionPath() {
+        return apiCollectionPath;
+    }
+
+    public void setApiCollectionPath(String apiCollectionPath) {
+        this.apiCollectionPath = apiCollectionPath;
+    }
+
+    public String getApiEnvironmentPath() {
+        return apiEnvironmentPath;
+    }
+
+    public void setApiEnvironmentPath(String apiEnvironmentPath) {
+        this.apiEnvironmentPath = apiEnvironmentPath;
     }
 
     public Path getRoot() {

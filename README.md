@@ -160,6 +160,51 @@ position; moving/resizing the window can break it. On Retina displays the record
 coordinates may need tuning. Double-clicks are recorded as two clicks. Element-level
 (accessibility) locators are a future enhancement.
 
+## API projects (Postman)
+
+Create a project of type **API** to test HTTP APIs from a **Postman collection** — the
+UI is laid out like Postman so it's familiar.
+
+1. **Import Collection…** — pick a Postman **v2.1** collection export (`.json`). The
+   collection tree (folders + requests) appears on the left.
+2. *(Optional)* **Import Environment…** — pick a Postman environment export; its
+   variables override the collection variables. `{{variable}}` references are resolved
+   in URLs, headers, and bodies.
+3. Click a request to view it across Postman-style tabs — **Params · Authorization ·
+   Headers · Body · Scripts · Tests · Settings**. Headers/Body are editable; the others
+   are read-only views of the imported request. **Send** runs that one request and shows
+   the status, time, and size. **Authorization** (bearer / basic / apikey) is applied
+   automatically at send (with `{{variable}}` resolved). The **response** has Postman-style
+   tabs — **Body** (with a format dropdown: JSON/XML/HTML/JavaScript/YAML/Markdown/Raw/
+   Hex/Base64, JSON auto-prettified), **Cookies** (Set-Cookie table), and **Headers**.
+4. **▶ Run Collection** sends every request (depth-first) and produces an HTML/PDF
+   **report** — one row per request with status, time, and (on failure) the response.
+
+The imported collection/environment paths are remembered in the project, so reopening
+the project reloads them.
+
+### Test Cases & Test Suites (API)
+
+The left panel has three tabs — **Collection**, **Test Cases**, and **Test Suites** —
+mirroring the Web and Desktop modules:
+
+- **Collection** — the imported tree. Open any request, edit it, then click
+  **Save Request as Test Case** to keep it as a reusable, named API test case (stored as
+  JSON under the project's `test-cases/` folder, exactly like Web/Desktop test cases).
+- **Test Cases** — your saved requests. **Open** loads one back into the editor,
+  **▶ Run** runs just that request (→ report), **Rename** / **Delete** manage them, and
+  **Add to Suite ▶** adds the selected one to the suite being edited.
+- **Test Suites** — pick/build a suite (**New** → add test cases → reorder with ▲/▼ →
+  **Save**), then **▶ Run Suite** runs every test case in order and produces **one**
+  combined HTML/PDF report (one row per request). Renaming a test case updates the suites
+  that reference it.
+
+**Caveats:** pass/fail is **HTTP 2xx** (Postman `pm.test` scripts and pre-request
+scripts are **not** executed). So flows that depend on a script (e.g. extracting a token
+from one response and injecting it into the next) won't auto-chain yet — set such values
+as collection/environment variables, or run those requests individually. A JS engine for
+`pm.*` scripts is a future enhancement.
+
 ## The generated script
 
 It is plain Selenium + Groovy and fully standalone (creates its own `ChromeDriver`).
