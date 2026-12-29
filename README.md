@@ -88,22 +88,33 @@ are selectable (the project is created) but their modules are not implemented ye
    - **▲ Up** / **▼ Down** reorder the selected step(s).
    - Double-click a **XPath**, **Value**, or **Label** cell to edit it inline.
    - Any of these regenerates the `.groovy` script **automatically**.
-4. *(Optional)* **Attach Excel…** a data file, then put `${columnName}` in step
+4. **Native dialogs** (`alert` / `confirm` / `prompt`) are recorded for you. When one
+   pops up, TATS adds an `ALERT_ACCEPT` step whose **Value** is the text the dialog
+   showed; close the dialog yourself and carry on recording. On playback the step
+   waits for the dialog, compares the text (ignoring surrounding whitespace) and
+   fails the run if it is missing or different — so an "Added to cart" alert is
+   actually tested, not swallowed. To test the Cancel branch of a `confirm()`,
+   change the step's Action to `ALERT_DISMISS`; to answer a `prompt()`, put the
+   text to type in the step's `promptText`. WebDriver cannot tell the three dialog
+   kinds apart, nor which button you pressed, so every dialog is recorded as
+   `ALERT_ACCEPT` for you to adjust. A dialog you close faster than the recorder's
+   300 ms poll is missed — a warning goes to the console TATS was launched from.
+5. *(Optional)* **Attach Excel…** a data file, then put `${columnName}` in step
    values (double-click a Value cell). The run repeats once per data row.
-5. **Save** the recording as a **test case** using the **Save** button in the
+6. **Save** the recording as a **test case** using the **Save** button in the
    left **Test Cases** tab — it then appears in that list and can be reopened
    later. (**New** / **Open** / **Rename** / **Delete** manage the saved test cases;
    Rename also updates any test suite that references the case.)
-6. Set **Retries** and click **▶ Run Test Case**. It runs the **currently-open test
+7. Set **Retries** and click **▶ Run Test Case**. It runs the **currently-open test
    case** (the steps in the table) natively, step by step, taking a screenshot after
    each one. The *Run Log* shows per-step PASS/FAIL. (To run a whole suite, use
    **▶ Run Suite** in the Test Suites tab — see below.)
-7. When the run finishes you're asked to **save a report as HTML or PDF** — it lists
+8. When the run finishes you're asked to **save a report as HTML or PDF** — it lists
    every step's status, timing, error, and screenshot. The **📄 Report** button
    re-saves the last run's report anytime.
-8. **Export .groovy** (top toolbar) writes the *script file* to `workspace/scripts/`
+9. **Export .groovy** (top toolbar) writes the *script file* to `workspace/scripts/`
    for use elsewhere (e.g. Katalon, Jenkins). Note: this is a file export — it does
-   **not** create a Test Case. Use **Save** (step 5) for that.
+   **not** create a Test Case. Use **Save** (step 6) for that.
 
 ### Test Suites — run several test cases at once
 
