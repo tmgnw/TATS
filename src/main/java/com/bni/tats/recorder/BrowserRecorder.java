@@ -13,6 +13,7 @@ import org.openqa.selenium.WebDriver;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executors;
@@ -40,8 +41,10 @@ public class BrowserRecorder {
     private volatile WebDriver driver;
     private volatile boolean recording;
     private ScheduledExecutorService poller;
-    /** Text of the dialog already recorded, so one dialog yields one step. */
-    private String pendingDialogText;
+    /** Text of the dialog seen by the previous poll, so one dialog yields one step. */
+    private String lastSeenDialog;
+    /** Dialogs seen but not yet emitted; see {@link #poll()} for why they wait. */
+    private final List<String> queuedDialogs = new ArrayList<>();
 
     public BrowserRecorder(Browser browser, Consumer<Step> onStep) {
         this(browser, onStep, () -> WebDriverFactory.create(browser, PromptBehaviour.IGNORE));
@@ -117,10 +120,16 @@ public class BrowserRecorder {
      * Record an open native dialog, otherwise drain captured DOM events. Runs
      * sequentially on the poller thread.
      *
-     * <p>A dialog is handled first and alone: every WebDriver command other than the
+     * <p>A dialog is noticed first and alone: every WebDriver command other than the
      * alert API fails while one is open, and issuing one would discard the dialog
      * before the user has answered it. The dialog is left open — the user closes it —
-     * so {@code pendingDialogText} keeps one dialog from being recorded on every poll.
+     * and {@code lastSeenDialog} keeps one dialog from being queued on every poll.
+     *
+     * <p>A noticed dialog is <em>queued</em>, not emitted. The click that opened it is
+     * still sitting in the page's event buffer, unreachable until the dialog closes.
+     * Emitting straight away would put the dialog ahead of its own cause, and playback
+     * would then wait for a dialog nothing has triggered yet. So the queue is flushed
+     * only after the buffer has been drained.
      */
     void poll() {
         if (!recording) {
@@ -133,13 +142,13 @@ public class BrowserRecorder {
 
         String dialog = dialogTextOrNull(d);
         if (dialog != null) {
-            if (!dialog.equals(pendingDialogText)) {
-                pendingDialogText = dialog;
-                onStep.accept(new Step(ActionType.ALERT_ACCEPT, "", dialog, "Dialog: " + dialog));
+            if (!dialog.equals(lastSeenDialog)) {
+                lastSeenDialog = dialog;
+                queuedDialogs.add(dialog);
             }
             return;
         }
-        pendingDialogText = null;
+        lastSeenDialog = null;
 
         try {
             ensureInjected(d);
@@ -152,8 +161,16 @@ public class BrowserRecorder {
                 }
             }
         } catch (Exception ex) {
-            // Page is probably mid-navigation; the next poll will recover.
+            return; // page mid-navigation: keep the queue, the next poll will recover
         }
+        flushDialogs();
+    }
+
+    private void flushDialogs() {
+        for (String text : queuedDialogs) {
+            onStep.accept(new Step(ActionType.ALERT_ACCEPT, "", text, "Dialog: " + text));
+        }
+        queuedDialogs.clear();
     }
 
     private static String dialogTextOrNull(WebDriver d) {
@@ -198,6 +215,7 @@ public class BrowserRecorder {
     /** Stop polling and close the browser. Safe to call once after {@link #start}. */
     public synchronized void stop() {
         recording = false;
+        flushDialogs(); // a dialog queued but never flushed is one the user saw
         if (poller != null) {
             poller.shutdown();
             try {
