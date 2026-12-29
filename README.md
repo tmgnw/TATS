@@ -109,6 +109,11 @@ are selectable (the project is created) but their modules are not implemented ye
    - **Two dialogs showing the identical text, back to back, record as one step.**
      The alert API cannot distinguish "the same dialog is still open" from "an
      identical second dialog opened".
+
+   A dialog step is written to the table only once you close the dialog, because
+   the click that opened it cannot be read out of the page until then. So the step
+   appears a moment later than the rest — that is the recorder keeping the two in
+   the order they really happened.
 5. *(Optional)* **Attach Excel…** a data file, then put `${columnName}` in step
    values (double-click a Value cell). The run repeats once per data row.
 6. **Save** the recording as a **test case** using the **Save** button in the

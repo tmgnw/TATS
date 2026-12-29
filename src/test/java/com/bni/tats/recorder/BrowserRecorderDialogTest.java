@@ -47,6 +47,8 @@ class BrowserRecorderDialogTest {
         driver.findElement(By.id("fire-alert")).click();
 
         recorder.poll();
+        driver.switchTo().alert().accept();
+        recorder.poll(); // dialogs are emitted once the page's events have been drained
 
         Step dialog = onlyDialogStep();
         assertEquals(ActionType.ALERT_ACCEPT, dialog.getAction());
@@ -62,6 +64,8 @@ class BrowserRecorderDialogTest {
         recorder.poll();
         recorder.poll();
         recorder.poll();
+        driver.switchTo().alert().accept();
+        recorder.poll();
 
         assertEquals(1, dialogSteps().size(), "one dialog left open must not be recorded repeatedly");
     }
@@ -71,6 +75,8 @@ class BrowserRecorderDialogTest {
         BrowserRecorder recorder = open("/dialogs.html");
         driver.findElement(By.id("fire-two")).click();
 
+        recorder.poll();
+        driver.switchTo().alert().accept();
         recorder.poll();
         driver.switchTo().alert().accept();
         recorder.poll();
@@ -102,8 +108,27 @@ class BrowserRecorderDialogTest {
         BrowserRecorder recorder = open("/dialog-on-load.html");
 
         recorder.poll();
+        driver.switchTo().alert().accept();
+        recorder.poll();
 
         assertEquals("Selamat datang", onlyDialogStep().getValue());
+    }
+
+    @Test
+    void recordsTheClickBeforeTheDialogItOpened() {
+        BrowserRecorder recorder = open("/dialogs.html");
+        driver.findElement(By.id("fire-alert")).click();
+
+        recorder.poll();                        // dialog is open; the click is still queued in the page
+        driver.switchTo().alert().accept();
+        recorder.poll();                        // the queued click can finally be drained
+
+        int click = indexOf(ActionType.CLICK);
+        int dialog = indexOf(ActionType.ALERT_ACCEPT);
+        assertTrue(click >= 0 && dialog >= 0, "both steps must be recorded: " + recorded);
+        assertTrue(click < dialog,
+                "the click that opened the dialog must come before it, or playback waits for a "
+                        + "dialog nothing has triggered yet: " + recorded);
     }
 
     @Test
@@ -127,6 +152,15 @@ class BrowserRecorderDialogTest {
         BrowserRecorder recorder = new BrowserRecorder(Browser.CHROME, recorded::add, () -> driver);
         recorder.openAndInject(BrowserRecorderDialogTest.class.getResource(resource).toString());
         return recorder;
+    }
+
+    private int indexOf(ActionType action) {
+        for (int i = 0; i < recorded.size(); i++) {
+            if (recorded.get(i).getAction() == action) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     private List<Step> dialogSteps() {
