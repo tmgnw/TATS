@@ -15,8 +15,9 @@ public class GroovyScriptGenerator {
     private static final int WAIT_SECONDS = 15;
 
     public String generate(List<Step> steps, Browser browser) {
+        boolean inspectsDialogs = steps.stream().anyMatch(s -> isDialogStep(s.getAction()));
         StringBuilder sb = new StringBuilder();
-        sb.append(header(browser));
+        sb.append(header(browser, inspectsDialogs));
 
         int i = 0;
         for (Step s : steps) {
@@ -30,6 +31,10 @@ public class GroovyScriptGenerator {
                         .append(", ").append(q(s.getValue())).append(")\n");
                 case SELECT -> sb.append("    selectValue(").append(q(s.getXpath()))
                         .append(", ").append(q(s.getValue())).append(")\n");
+                case ALERT_ACCEPT -> sb.append("    dialog(").append(q(s.getValue()))
+                        .append(", ").append(typed(s)).append(", true)\n");
+                case ALERT_DISMISS -> sb.append("    dialog(").append(q(s.getValue()))
+                        .append(", ").append(typed(s)).append(", false)\n");
             }
         }
 
@@ -37,7 +42,18 @@ public class GroovyScriptGenerator {
         return sb.toString();
     }
 
-    private String header(Browser browser) {
+    private static boolean isDialogStep(com.bni.tats.model.ActionType action) {
+        return action == com.bni.tats.model.ActionType.ALERT_ACCEPT
+                || action == com.bni.tats.model.ActionType.ALERT_DISMISS;
+    }
+
+    /** The prompt text as a Groovy argument: a quoted literal, or {@code null}. */
+    private String typed(Step s) {
+        String t = s.getPromptText();
+        return (t == null || t.isEmpty()) ? "null" : q(t);
+    }
+
+    private String header(Browser browser, boolean inspectsDialogs) {
         return "" +
                 "import org.openqa.selenium.By\n" +
                 "import org.openqa.selenium.JavascriptExecutor\n" +
@@ -50,9 +66,12 @@ public class GroovyScriptGenerator {
                 "import org.openqa.selenium.support.ui.Select\n" +
                 "import java.time.Duration\n" +
                 "\n" +
-                "// Auto-accept native JS dialogs (alert/confirm) so playback isn't blocked by\n" +
-                "// 'unexpected alert open' (e.g. an 'Added to cart' alert() fired after a click).\n" +
-                driverCreation(browser) +
+                (inspectsDialogs
+                        ? "// This script checks native JS dialogs, so the driver must leave them\n"
+                          + "// open rather than swallowing them before dialog() can read the text.\n"
+                        : "// Auto-accept native JS dialogs (alert/confirm) so playback isn't blocked by\n"
+                          + "// 'unexpected alert open' (e.g. an 'Added to cart' alert() fired after a click).\n") +
+                driverCreation(browser, inspectsDialogs) +
                 "WebDriverWait wait = new WebDriverWait(driver, Duration.ofSeconds(" + WAIT_SECONDS + "))\n" +
                 "JavascriptExecutor js = (JavascriptExecutor) driver\n" +
                 "\n" +
@@ -75,6 +94,16 @@ public class GroovyScriptGenerator {
                 "    scrollTo(el)\n" +
                 "    try { el.clear() } catch (Exception ignored) { }\n" +
                 "    el.sendKeys(val)\n" +
+                "}\n" +
+                "def dialog = { String expected, String typed, boolean accept ->\n" +
+                "    def al = wait.until(ExpectedConditions.alertIsPresent())\n" +
+                "    String actual = al.getText()\n" +
+                "    if (actual.trim() != expected.trim()) {\n" +
+                "        try { al.accept() } catch (Exception ignored) { }\n" +
+                "        throw new IllegalStateException('Dialog text did not match. Expected \"' + expected.trim() + '\" but the dialog showed \"' + actual.trim() + '\"')\n" +
+                "    }\n" +
+                "    if (typed != null && !typed.isEmpty()) { al.sendKeys(typed) }\n" +
+                "    if (accept) { al.accept() } else { al.dismiss() }\n" +
                 "}\n" +
                 "def selectValue = { String xp, String val ->\n" +
                 "    WebElement el = find(xp)\n" +
@@ -99,29 +128,31 @@ public class GroovyScriptGenerator {
         };
     }
 
-    private String driverCreation(Browser browser) {
+    private String driverCreation(Browser browser, boolean inspectsDialogs) {
+        String prompts = "options.setUnhandledPromptBehaviour(UnexpectedAlertBehaviour."
+                + (inspectsDialogs ? "IGNORE" : "ACCEPT") + ")\n";
         return switch (browser) {
             case FIREFOX -> "FirefoxOptions options = new FirefoxOptions()\n"
-                    + "options.setUnhandledPromptBehaviour(UnexpectedAlertBehaviour.ACCEPT)\n"
+                    + prompts
                     + "WebDriver driver = new FirefoxDriver(options)\n";
             case EDGE -> "EdgeOptions options = new EdgeOptions()\n"
-                    + "options.setUnhandledPromptBehaviour(UnexpectedAlertBehaviour.ACCEPT)\n"
+                    + prompts
                     + "WebDriver driver = new EdgeDriver(options)\n";
             case SAFARI -> "SafariOptions options = new SafariOptions()\n"
-                    + "options.setUnhandledPromptBehaviour(UnexpectedAlertBehaviour.ACCEPT)\n"
+                    + prompts
                     + "WebDriver driver = new SafariDriver(options)\n";
             case OPERA -> "// Opera is driven via ChromeDriver pointed at the Opera binary.\n"
                     + "ChromeOptions options = new ChromeOptions()\n"
                     + "options.setBinary('/Applications/Opera.app/Contents/MacOS/Opera')\n"
-                    + "options.setUnhandledPromptBehaviour(UnexpectedAlertBehaviour.ACCEPT)\n"
+                    + prompts
                     + "WebDriver driver = new ChromeDriver(options)\n";
             case PRISMA_ACCESS -> "// Prisma Access (Chromium) via ChromeDriver — adjust the binary path if needed.\n"
                     + "ChromeOptions options = new ChromeOptions()\n"
                     + "options.setBinary('/Applications/Prisma Access Browser.app/Contents/MacOS/Prisma Access Browser')\n"
-                    + "options.setUnhandledPromptBehaviour(UnexpectedAlertBehaviour.ACCEPT)\n"
+                    + prompts
                     + "WebDriver driver = new ChromeDriver(options)\n";
             default -> "ChromeOptions options = new ChromeOptions()\n"
-                    + "options.setUnhandledPromptBehaviour(UnexpectedAlertBehaviour.ACCEPT)\n"
+                    + prompts
                     + "WebDriver driver = new ChromeDriver(options)\n";
         };
     }
