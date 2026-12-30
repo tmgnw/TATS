@@ -31,7 +31,8 @@ self-contained folder (`test-cases/`, `test-suites/`, `data-files/`, `reports/`,
   embedded screenshots.
 - **Multi-browser (web)** — Chrome / Firefox / Edge / Safari first-class; Opera /
   Prisma Access best-effort.
-- **Export .groovy** — a standalone script you can run elsewhere (e.g. Katalon Studio).
+- **Export scripts** — choose **Groovy (.groovy)** (e.g. Katalon Studio) or
+  **Playwright TS (.spec.ts)** (`npx playwright test`) in the script format selector.
 
 > Built iteratively with Claude Code. Web automation is the most battle-tested path;
 > the macOS Desktop module is newer (needs Accessibility + Screen Recording permission).
@@ -127,9 +128,10 @@ are selectable (the project is created) but their modules are not implemented ye
 8. When the run finishes you're asked to **save a report as HTML or PDF** — it lists
    every step's status, timing, error, and screenshot. The **📄 Report** button
    re-saves the last run's report anytime.
-9. **Export .groovy** (top toolbar) writes the *script file* to `workspace/scripts/`
-   for use elsewhere (e.g. Katalon, Jenkins). Note: this is a file export — it does
-   **not** create a Test Case. Use **Save** (step 6) for that.
+9. Pick **Groovy (.groovy)** or **Playwright TS (.spec.ts)** in the format selector,
+   then click **Export** (top toolbar) to write the *script file* to `workspace/scripts/`
+   for use elsewhere (e.g. Katalon, Jenkins, Playwright). Note: this is a file export —
+   it does **not** create a Test Case. Use **Save** (step 6) for that.
 
 ### Test Suites — run several test cases at once
 
@@ -283,7 +285,7 @@ src/main/java/com/bni/tats/
   App.java                                       # entry point, launches the project launcher
   model/{ActionType,Step,TestCase,TestSuite,Browser,Project,ProjectType}.java
   recorder/BrowserRecorder.java                  # Selenium + inject + poll
-  codegen/GroovyScriptGenerator.java             # steps -> .groovy (export/preview)
+  codegen/{GroovyScriptGenerator,PlaywrightTypeScriptGenerator}.java  # steps -> export/preview
   exec/{StepExecutor,TestRunner,WebDriverFactory}.java     # native per-step run + browsers
   persistence/{ProjectStore,RecentProjects,TestCaseStore,TestSuiteStore}.java
   data/ExcelDataReader.java                      # read .xlsx data files (POI)

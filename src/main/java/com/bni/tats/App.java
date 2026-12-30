@@ -1,19 +1,15 @@
 package com.bni.tats;
 
 import com.bni.tats.ui.LauncherWindow;
+import com.bni.tats.ui.TatsTheme;
 
 import javax.swing.SwingUtilities;
-import javax.swing.UIManager;
 
-/** Application entry point. Shows the project launcher on the event-dispatch thread. */
+/** Application entry point. Installs the TATS studio theme and shows the project launcher. */
 public class App {
     public static void main(String[] args) {
         SwingUtilities.invokeLater(() -> {
-            try {
-                UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
-            } catch (Exception ignored) {
-                // fall back to default look and feel
-            }
+            TatsTheme.install();
             new LauncherWindow().setVisible(true);
         });
     }
