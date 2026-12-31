@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>XPath recorder fixture</title></head>
+<body>
+<div id="app">
+  <div class="orangehrm-login-form">
+    <form class="oxd-form" novalidate="" method="post" action="/web/index.php/auth/validate" onsubmit="return false;">
+      <input name="_token" type="hidden" value="tok">
+      <div class="oxd-form-row">
+        <div class="oxd-input-group">
+          <div class="oxd-input-group__label-wrapper">
+            <label class="oxd-label">Username</label>
+          </div>
+          <div>
+            <input class="oxd-input oxd-input--active" name="username" placeholder="Username">
+          </div>
+        </div>
+      </div>
+      <div class="oxd-form-row">
+        <div class="oxd-input-group">
+          <div class="oxd-input-group__label-wrapper">
+            <label class="oxd-label">Password</label>
+          </div>
+          <div>
+            <input class="oxd-input oxd-input--active" type="password" name="password" placeholder="Password">
+          </div>
+        </div>
+      </div>
+      <div class="oxd-form-actions">
+        <button type="submit" class="oxd-button orangehrm-login-button"><i class="icon" style="display:inline-block;width:12px;height:12px"></i> Login </button>
+      </div>
+      <div class="orangehrm-login-forgot">
+        <p class="oxd-text orangehrm-login-forgot-header">Forgot your password? </p>
+      </div>
+    </form>
+  </div>
+
+  <div id="extras">
+    <input type="radio" name="role" value="admin">
+    <input type="radio" name="role" value="guest">
+    <input type="text" placeholder="It's a &quot;quote&quot;">
+    <div><span>plain</span></div>
+    <div><span>plain</span></div>
+  </div>
+</div>
+</body>
+</html>

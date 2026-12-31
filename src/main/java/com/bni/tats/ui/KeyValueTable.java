@@ -9,11 +9,12 @@ import java.awt.BorderLayout;
 import java.util.ArrayList;
 import java.util.List;
 
-/** A Postman-style editable Key / Value / Description table (with an enable checkbox
- *  and an auto-appended blank trailing row). Used for Params and Headers. */
+/** Editable Key / Value / Description table with enable checkbox and auto-appended trailing row. */
 public class KeyValueTable extends JPanel {
 
     private final DefaultTableModel model;
+    private final JTable table;
+    private final JScrollPane scroll;
     private boolean suppress;
 
     public KeyValueTable() {
@@ -23,17 +24,25 @@ public class KeyValueTable extends JPanel {
                 return c == 0 ? Boolean.class : String.class;
             }
         };
-        JTable table = new JTable(model);
-        table.getColumnModel().getColumn(0).setMaxWidth(28);
-        table.getColumnModel().getColumn(0).setMinWidth(28);
+        table = new JTable(model);
+        table.getColumnModel().getColumn(0).setMaxWidth(34);
+        table.getColumnModel().getColumn(0).setMinWidth(34);
+        scroll = new JScrollPane(table);
         setLayout(new BorderLayout());
-        add(new JScrollPane(table), BorderLayout.CENTER);
+        add(scroll, BorderLayout.CENTER);
+        applyTheme();
         ensureTrailingRow();
         model.addTableModelListener(e -> {
             if (!suppress) {
                 SwingUtilities.invokeLater(this::ensureTrailingRow);
             }
         });
+    }
+
+    public void applyTheme() {
+        TatsTheme.styleTable(table);
+        TatsTheme.styleScrollPane(scroll);
+        setBackground(TatsTheme.surface());
     }
 
     /** Ensure exactly one blank trailing row so users can keep adding entries. */
@@ -47,23 +56,37 @@ public class KeyValueTable extends JPanel {
         }
         if (addRow) {
             suppress = true;
-            model.addRow(new Object[]{Boolean.TRUE, "", "", ""});
-            suppress = false;
+            try {
+                model.addRow(new Object[]{Boolean.TRUE, "", "", ""});
+            } finally {
+                suppress = false;
+            }
         }
     }
 
     public void setRows(List<String[]> rows) {
-        suppress = true;
-        model.setRowCount(0);
-        for (String[] r : rows) {
-            model.addRow(new Object[]{Boolean.TRUE, r[0], r.length > 1 ? r[1] : "", r.length > 2 ? r[2] : ""});
+        if (table.isEditing()) {
+            table.getCellEditor().stopCellEditing();
         }
-        suppress = false;
+        suppress = true;
+        try {
+            model.setRowCount(0);
+            if (rows != null) {
+                for (String[] r : rows) {
+                    model.addRow(new Object[]{Boolean.TRUE, r[0], r.length > 1 ? r[1] : "", r.length > 2 ? r[2] : ""});
+                }
+            }
+        } finally {
+            suppress = false;
+        }
         ensureTrailingRow();
     }
 
     /** Enabled, non-blank rows as [key, value]. */
     public List<String[]> enabledPairs() {
+        if (table.isEditing()) {
+            table.getCellEditor().stopCellEditing();
+        }
         List<String[]> out = new ArrayList<>();
         for (int i = 0; i < model.getRowCount(); i++) {
             Object en = model.getValueAt(i, 0);

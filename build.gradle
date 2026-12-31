@@ -10,17 +10,24 @@ java {
     targetCompatibility = JavaVersion.VERSION_17
 }
 
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
 repositories {
     mavenCentral()
 }
 
 dependencies {
+    // Modern flat Look & Feel for Swing (crisp typography, HiDPI, light/dark modes).
+    implementation 'com.formdev:flatlaf:3.5.4'
+
     // Web automation: record (inject JS) + playback. Bundles Selenium Manager
     // which auto-downloads the matching browser driver, so no manual chromedriver.
     implementation 'org.seleniumhq.selenium:selenium-java:4.21.0'
 
     // Run the generated .groovy scripts in-process via GroovyShell.
-    implementation 'org.apache.groovy:groovy:4.0.21'
+    implementation 'org.apache.groovy:groovy:4.0.33'
 
     // Persist test cases as JSON.
     implementation 'com.google.code.gson:gson:2.11.0'

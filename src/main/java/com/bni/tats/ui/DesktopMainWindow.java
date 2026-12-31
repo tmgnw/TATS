@@ -12,12 +12,16 @@ import com.bni.tats.report.ReportGenerator;
 import com.bni.tats.report.RunReport;
 import com.bni.tats.report.SuiteReport;
 
+import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
-import javax.swing.JCheckBox;
+import javax.swing.Box;
+import javax.swing.BoxLayout;
 import javax.swing.DefaultComboBoxModel;
 import javax.swing.DefaultListModel;
 import javax.swing.JButton;
+import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
+import javax.swing.JComponent;
 import javax.swing.JFileChooser;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
@@ -27,18 +31,31 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JSpinner;
 import javax.swing.JSplitPane;
+import javax.swing.JTabbedPane;
 import javax.swing.JTable;
 import javax.swing.JTextArea;
+import javax.swing.JTextField;
+import javax.swing.KeyStroke;
 import javax.swing.ListSelectionModel;
 import javax.swing.SpinnerNumberModel;
 import javax.swing.SwingUtilities;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import javax.swing.table.AbstractTableModel;
+import javax.swing.table.TableColumnModel;
 import java.awt.BorderLayout;
+import java.awt.CardLayout;
+import java.awt.Component;
+import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.Frame;
 import java.awt.GridLayout;
+import java.awt.Toolkit;
+import java.awt.datatransfer.StringSelection;
+import java.awt.event.ActionEvent;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.event.WindowAdapter;
@@ -57,7 +74,7 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Desktop (macOS) recorder window — similar to the web one, coordinate-based. */
+/** Precision monochrome Desktop (macOS) automation workspace. */
 public class DesktopMainWindow extends JFrame {
 
     private static final DateTimeFormatter TS_FILE = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss");
@@ -76,37 +93,76 @@ public class DesktopMainWindow extends JFrame {
         return t;
     });
 
-    private DesktopRecorder recorder;
+    private volatile DesktopRecorder recorder;
+    private boolean isRecording;
     private String currentTestCaseName;
     private SuiteReport lastReport;
+    private final List<String> allTestCases = new ArrayList<>();
+    private String currentStatusText = "Ready";
+    private TatsTheme.Tone currentStatusTone = TatsTheme.Tone.NEUTRAL;
 
+    // Sidebar
+    private final JTextField searchField = TatsTheme.createSearchField("Search cases");
+    private final JButton backBtn = new JButton("All projects");
+    private final JButton themeBtn = TatsTheme.createThemeToggleButton();
+
+    // Header
+    private final JLabel breadcrumb = TatsTheme.breadcrumbLabel("TATS");
+    private final JLabel statusPill = TatsTheme.statusPill("Ready", TatsTheme.Tone.NEUTRAL);
+    private final JButton saveBtn = new JButton("Export .groovy");
+    private final JButton reportBtn = new JButton("Report");
+
+    // Scope bar
     private final JComboBox<String> appCombo = new JComboBox<>();
     private final JButton refreshAppsBtn = new JButton("Refresh");
-    private final JCheckBox captureObjBox = new JCheckBox("Capture objects", true);
-    private final JButton recordBtn = new JButton("● Record");
-    private final JButton stopBtn = new JButton("■ Stop");
-    private final JButton genBtn = new JButton("Generate Script");
-    private final JButton runBtn = new JButton("▶ Run Test Case");
-    private final JButton reportBtn = new JButton("📄 Report");
-    private final JButton saveBtn = new JButton("Export .groovy");
-    private final JButton clearBtn = new JButton("Clear");
+    private final JCheckBox captureObjBox = new JCheckBox("Capture AX objects", true);
+    private final JButton recordBtn = new JButton("Record");
+    private final JButton stopBtn = new JButton("Stop");
+    private final JButton runBtn = new JButton("Run");
     private final JSpinner retrySpinner = new JSpinner(new SpinnerNumberModel(1, 1, 20, 1));
 
-    private final JButton deleteBtn = new JButton("🗑 Delete");
-    private final JButton upBtn = new JButton("▲ Up");
-    private final JButton downBtn = new JButton("▼ Down");
+    // Step & drawer controls
+    private final JButton upBtn = new JButton("Up");
+    private final JButton downBtn = new JButton("Down");
+    private final JButton deleteBtn = new JButton("Delete");
+    private final JButton clearBtn = new JButton("Clear");
+    private final JButton genBtn = new JButton("Refresh");
+    private final JButton copyScriptBtn = new JButton("Copy");
+    private final JButton clearLogBtn = new JButton("Clear");
 
+    // Test cases rail
     private final DefaultListModel<String> tcListModel = new DefaultListModel<>();
     private final JList<String> tcList = new JList<>(tcListModel);
+    private final CardLayout tcCards = new CardLayout();
+    private final JPanel tcCardPanel = new JPanel(tcCards);
     private final JButton newTcBtn = new JButton("New");
     private final JButton openTcBtn = new JButton("Open");
     private final JButton saveTcBtn = new JButton("Save");
     private final JButton renameTcBtn = new JButton("Rename");
     private final JButton deleteTcBtn = new JButton("Delete");
 
+    private final CardLayout stepsCards = new CardLayout();
+    private final JPanel stepsCardPanel = new JPanel(stepsCards);
+    private final JTabbedPane bottomTabs = new JTabbedPane();
     private final JTextArea scriptArea = new JTextArea();
     private final JTextArea logArea = new JTextArea();
     private final JTable stepTable = new JTable(stepModel);
+
+    private JPanel railPanel;
+    private JPanel railBottom;
+    private JPanel rightShell;
+    private JPanel headerBar;
+    private JPanel scopeBar;
+    private JPanel stepsPane;
+    private JPanel drawerPane;
+    private JPanel stepsEmptyPanel;
+    private JPanel tcEmptyPanel;
+    private JScrollPane stepScroll;
+    private JScrollPane scriptScroll;
+    private JScrollPane logScroll;
+    private JScrollPane tcScroll;
+    private JSplitPane mainSplit;
+    private final Runnable themeListener = this::applyThemeColors;
 
     public DesktopMainWindow(Project project, Runnable onClose) {
         super("TATS");
@@ -114,12 +170,15 @@ public class DesktopMainWindow extends JFrame {
         this.onClose = onClose;
         this.testCaseStore = new TestCaseStore(project);
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
-        setSize(1280, 820);
+        setSize(1300, 820);
+        setMinimumSize(new Dimension(980, 620));
         setLocationRelativeTo(null);
         buildUi();
         wireActions();
+        applyThemeColors();
         setRecordingUi(false);
         reportBtn.setEnabled(false);
+        TatsTheme.installSlashSearch(getRootPane(), searchField);
         try {
             project.ensureDirs();
         } catch (IOException ex) {
@@ -128,32 +187,26 @@ public class DesktopMainWindow extends JFrame {
         refreshApps();
         refreshTestCases();
         updateTitle();
-        log("Desktop project '" + project.getName() + "' opened at " + project.getRoot());
-        log("Pick the Target App, click Record, interact with that app, then Stop. macOS needs "
-                + "Accessibility + Screen Recording permission for TATS (System Settings ▸ Privacy & Security).");
+        syncStepsView();
+        TatsTheme.onThemeChange(themeListener);
+        log("Opened desktop project '" + project.getName() + "'.");
     }
 
     private void buildUi() {
-        JPanel top = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 6));
-        top.add(new JLabel("Target App:"));
-        appCombo.setEditable(true);
-        appCombo.setPreferredSize(new Dimension(220, 26));
-        top.add(appCombo);
-        top.add(refreshAppsBtn);
-        captureObjBox.setToolTipText("Capture the macOS Accessibility object (role/title/id) under each click");
-        top.add(captureObjBox);
-        top.add(recordBtn);
-        top.add(stopBtn);
-        top.add(genBtn);
-        top.add(new JLabel("  Retries:"));
-        top.add(retrySpinner);
-        top.add(runBtn);
-        top.add(reportBtn);
-        top.add(saveBtn);
-        top.add(clearBtn);
+        // Left Sidebar (230px, #F8F8FA)
+        JPanel searchWrap = new JPanel(new BorderLayout());
+        searchWrap.setOpaque(false);
+        searchWrap.setBorder(BorderFactory.createEmptyBorder(10, 10, 6, 10));
+        searchField.getDocument().addDocumentListener(new DocumentListener() {
+            @Override public void insertUpdate(DocumentEvent e) { applyCaseFilter(); }
+            @Override public void removeUpdate(DocumentEvent e) { applyCaseFilter(); }
+            @Override public void changedUpdate(DocumentEvent e) { applyCaseFilter(); }
+        });
+        searchWrap.add(searchField, BorderLayout.CENTER);
 
-        // West: Test Cases
         tcList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        tcList.setFixedCellHeight(30);
+        tcList.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         tcList.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
@@ -162,79 +215,333 @@ public class DesktopMainWindow extends JFrame {
                 }
             }
         });
+        tcList.getInputMap(JComponent.WHEN_FOCUSED)
+                .put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "openTc");
+        tcList.getActionMap().put("openTc", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                openTestCase(tcList.getSelectedValue());
+            }
+        });
+
+        tcScroll = new JScrollPane(tcList);
+        tcEmptyPanel = TatsTheme.emptyState(
+                TatsIcons.Kind.DESKTOP,
+                "No saved cases",
+                "Record steps, then click Save below.",
+                null, null, 155);
+        tcCardPanel.setOpaque(false);
+        tcCardPanel.add(tcScroll, "list");
+        tcCardPanel.add(tcEmptyPanel, "empty");
+
         JPanel tcBtns = new JPanel(new GridLayout(0, 2, 4, 4));
+        tcBtns.setOpaque(false);
+        tcBtns.add(saveTcBtn);
         tcBtns.add(newTcBtn);
         tcBtns.add(openTcBtn);
-        tcBtns.add(saveTcBtn);
         tcBtns.add(renameTcBtn);
         tcBtns.add(deleteTcBtn);
-        JPanel west = new JPanel(new BorderLayout(4, 4));
-        west.setBorder(BorderFactory.createTitledBorder("Test Cases"));
-        west.add(new JScrollPane(tcList), BorderLayout.CENTER);
-        west.add(tcBtns, BorderLayout.SOUTH);
-        west.setPreferredSize(new Dimension(220, 0));
 
-        stepTable.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
+        JPanel tcBody = new JPanel(new BorderLayout(0, 8));
+        tcBody.setOpaque(false);
+        tcBody.setBorder(BorderFactory.createEmptyBorder(4, 8, 8, 8));
+        tcBody.add(TatsTheme.sidebarGroupHeader("Test Cases"), BorderLayout.NORTH);
+        tcBody.add(tcCardPanel, BorderLayout.CENTER);
+        tcBody.add(tcBtns, BorderLayout.SOUTH);
+
+        railBottom = new JPanel();
+        railBottom.setOpaque(false);
+        railBottom.setLayout(new BoxLayout(railBottom, BoxLayout.Y_AXIS));
+        backBtn.setAlignmentX(Component.LEFT_ALIGNMENT);
+        backBtn.setMaximumSize(new Dimension(Integer.MAX_VALUE, 28));
+        themeBtn.setAlignmentX(Component.LEFT_ALIGNMENT);
+        themeBtn.setMaximumSize(new Dimension(Integer.MAX_VALUE, 28));
+        railBottom.add(backBtn);
+        railBottom.add(Box.createVerticalStrut(2));
+        railBottom.add(themeBtn);
+
+        railPanel = new JPanel(new BorderLayout());
+        railPanel.setPreferredSize(new Dimension(232, 0));
+        railPanel.add(searchWrap, BorderLayout.NORTH);
+        railPanel.add(tcBody, BorderLayout.CENTER);
+        railPanel.add(railBottom, BorderLayout.SOUTH);
+
+        // Right Workspace (#FFFFFF)
+        rightShell = new JPanel(new BorderLayout());
+
+        // 44px Header Bar
+        headerBar = new JPanel(new BorderLayout(10, 0));
+        headerBar.setPreferredSize(new Dimension(0, 44));
+        JPanel headerLeft = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 10));
+        headerLeft.setOpaque(false);
+        headerLeft.add(breadcrumb);
+        headerLeft.add(statusPill);
+        JPanel headerRight = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 7));
+        headerRight.setOpaque(false);
+        headerRight.add(saveBtn);
+        headerRight.add(reportBtn);
+        headerBar.add(headerLeft, BorderLayout.WEST);
+        headerBar.add(headerRight, BorderLayout.EAST);
+
+        // Scope Bar
+        scopeBar = new JPanel(new BorderLayout(10, 0));
+        JPanel appGroup = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        appGroup.setOpaque(false);
+        JLabel appLbl = new JLabel("Target app");
+        appLbl.setFont(TatsTheme.font(Font.PLAIN, 12));
+        appCombo.setEditable(true);
+        appCombo.setPreferredSize(new Dimension(210, 30));
+        appCombo.setFont(TatsTheme.font(Font.PLAIN, 12));
+        TatsTheme.styleCheckBox(captureObjBox);
+        appGroup.add(appLbl);
+        appGroup.add(appCombo);
+        appGroup.add(refreshAppsBtn);
+        appGroup.add(Box.createHorizontalStrut(4));
+        appGroup.add(captureObjBox);
+
+        JPanel actionGroup = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        actionGroup.setOpaque(false);
+        retrySpinner.setPreferredSize(new Dimension(54, 30));
+        actionGroup.add(recordBtn);
+        actionGroup.add(stopBtn);
+        actionGroup.add(Box.createHorizontalStrut(4));
+        actionGroup.add(runBtn);
+        actionGroup.add(Box.createHorizontalStrut(4));
+        actionGroup.add(new JLabel("Retries"));
+        actionGroup.add(retrySpinner);
+
+        scopeBar.add(appGroup, BorderLayout.WEST);
+        scopeBar.add(actionGroup, BorderLayout.EAST);
+
+        JPanel topStack = new JPanel();
+        topStack.setOpaque(false);
+        topStack.setLayout(new BoxLayout(topStack, BoxLayout.Y_AXIS));
+        topStack.add(headerBar);
+        topStack.add(scopeBar);
+
+        // Steps Table
+        stepTable.setAutoResizeMode(JTable.AUTO_RESIZE_LAST_COLUMN);
         stepTable.setFillsViewportHeight(true);
         stepTable.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
-        stepTable.getColumnModel().getColumn(0).setPreferredWidth(36);
-        stepTable.getColumnModel().getColumn(1).setPreferredWidth(120);
-        stepTable.getColumnModel().getColumn(2).setPreferredWidth(110);
-        stepTable.getColumnModel().getColumn(3).setPreferredWidth(220);
-        stepTable.getColumnModel().getColumn(4).setPreferredWidth(180);
+        TableColumnModel cm = stepTable.getColumnModel();
+        cm.getColumn(0).setPreferredWidth(38);
+        cm.getColumn(0).setMaxWidth(46);
+        cm.getColumn(1).setPreferredWidth(120);
+        cm.getColumn(2).setPreferredWidth(210);
+        cm.getColumn(3).setPreferredWidth(170);
+        cm.getColumn(4).setPreferredWidth(240);
 
-        scriptArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
-        scriptArea.setEditable(false);
-        logArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
-        logArea.setEditable(false);
+        stepTable.getInputMap(JComponent.WHEN_FOCUSED)
+                .put(KeyStroke.getKeyStroke(KeyEvent.VK_DELETE, 0), "deleteStep");
+        stepTable.getActionMap().put("deleteStep", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                deleteSelectedSteps();
+            }
+        });
 
-        JPanel editBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
-        editBar.add(deleteBtn);
+        JPanel stepsHeader = new JPanel(new BorderLayout(8, 0));
+        stepsHeader.setOpaque(false);
+        stepsHeader.setBorder(BorderFactory.createEmptyBorder(10, 16, 8, 16));
+        stepsHeader.add(TatsTheme.sectionHeader("Steps", "Double-click Label or Value to edit."), BorderLayout.WEST);
+
+        JPanel editBar = new JPanel(new FlowLayout(FlowLayout.RIGHT, 2, 0));
+        editBar.setOpaque(false);
         editBar.add(upBtn);
         editBar.add(downBtn);
-        JPanel stepsPanel = new JPanel(new BorderLayout());
-        stepsPanel.setBorder(BorderFactory.createTitledBorder(
-                "Recorded Steps — Run executes THESE; select to delete/reorder; Value/Label editable"));
-        stepsPanel.add(editBar, BorderLayout.NORTH);
-        stepsPanel.add(new JScrollPane(stepTable), BorderLayout.CENTER);
-        stepsPanel.setPreferredSize(new Dimension(560, 400));
+        editBar.add(deleteBtn);
+        editBar.add(clearBtn);
+        stepsHeader.add(editBar, BorderLayout.EAST);
 
-        JScrollPane scriptScroll = new JScrollPane(scriptArea);
-        scriptScroll.setBorder(BorderFactory.createTitledBorder("Groovy Script (generated preview — for 'Export .groovy')"));
+        stepScroll = new JScrollPane(stepTable);
+        stepsEmptyPanel = buildEmptySteps();
+        stepsCardPanel.setOpaque(false);
+        stepsCardPanel.add(stepScroll, "table");
+        stepsCardPanel.add(stepsEmptyPanel, "empty");
 
-        JSplitPane mid = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, stepsPanel, scriptScroll);
-        mid.setResizeWeight(0.5);
+        stepsPane = new JPanel(new BorderLayout());
+        stepsPane.add(stepsHeader, BorderLayout.NORTH);
+        stepsPane.add(stepsCardPanel, BorderLayout.CENTER);
 
-        JScrollPane logScroll = new JScrollPane(logArea);
-        logScroll.setBorder(BorderFactory.createTitledBorder("Run Log"));
-        logScroll.setPreferredSize(new Dimension(1280, 200));
+        // Drawer
+        logArea.setEditable(false);
+        logScroll = new JScrollPane(logArea);
+        JPanel logBar = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 4));
+        logBar.setOpaque(false);
+        logBar.add(clearLogBtn);
+        JPanel logTab = new JPanel(new BorderLayout());
+        logTab.setOpaque(false);
+        logTab.add(logBar, BorderLayout.NORTH);
+        logTab.add(logScroll, BorderLayout.CENTER);
 
-        JSplitPane root = new JSplitPane(JSplitPane.VERTICAL_SPLIT, mid, logScroll);
-        root.setResizeWeight(0.7);
+        scriptArea.setEditable(false);
+        scriptScroll = new JScrollPane(scriptArea);
+        JPanel scriptBar = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 4));
+        scriptBar.setOpaque(false);
+        scriptBar.add(genBtn);
+        scriptBar.add(copyScriptBtn);
+        JPanel scriptTab = new JPanel(new BorderLayout());
+        scriptTab.setOpaque(false);
+        scriptTab.add(scriptBar, BorderLayout.NORTH);
+        scriptTab.add(scriptScroll, BorderLayout.CENTER);
+
+        bottomTabs.addTab("Run Log", logTab);
+        bottomTabs.addTab("Groovy Script", scriptTab);
+        TatsTheme.styleTabs(bottomTabs);
+        drawerPane = new JPanel(new BorderLayout());
+        drawerPane.setBorder(BorderFactory.createEmptyBorder(4, 12, 8, 12));
+        drawerPane.add(bottomTabs, BorderLayout.CENTER);
+        drawerPane.setPreferredSize(new Dimension(960, 210));
+
+        mainSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, stepsPane, drawerPane);
+        mainSplit.setResizeWeight(0.68);
+        TatsTheme.styleSplitPane(mainSplit);
+
+        rightShell.add(topStack, BorderLayout.NORTH);
+        rightShell.add(mainSplit, BorderLayout.CENTER);
 
         setLayout(new BorderLayout());
-        add(top, BorderLayout.NORTH);
-        add(west, BorderLayout.WEST);
-        add(root, BorderLayout.CENTER);
+        add(railPanel, BorderLayout.WEST);
+        add(rightShell, BorderLayout.CENTER);
+    }
+
+    private JPanel buildEmptySteps() {
+        return TatsTheme.emptyState(
+                TatsIcons.Kind.DESKTOP,
+                "No recorded steps",
+                "Pick a target application above, click Record, interact with it, then click Stop.",
+                "Record",
+                this::startRecording);
+    }
+
+    private void applyThemeColors() {
+        getContentPane().setBackground(TatsTheme.canvas());
+
+        railPanel.setBackground(TatsTheme.rail());
+        railPanel.setOpaque(true);
+        railPanel.setBorder(BorderFactory.createMatteBorder(0, 0, 0, 1, TatsTheme.borderSubtle()));
+
+        railBottom.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, TatsTheme.borderSubtle()),
+                BorderFactory.createEmptyBorder(8, 8, 8, 8)));
+
+        rightShell.setBackground(TatsTheme.canvas());
+        rightShell.setOpaque(true);
+
+        headerBar.setBackground(TatsTheme.surface());
+        headerBar.setOpaque(true);
+        headerBar.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, TatsTheme.borderSubtle()),
+                BorderFactory.createEmptyBorder(0, 16, 0, 16)));
+
+        scopeBar.setBackground(TatsTheme.surface());
+        scopeBar.setOpaque(true);
+        scopeBar.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, TatsTheme.borderSubtle()),
+                BorderFactory.createEmptyBorder(8, 16, 8, 16)));
+
+        stepsPane.setBackground(TatsTheme.surface());
+        stepsPane.setOpaque(true);
+        drawerPane.setBackground(TatsTheme.surface());
+        drawerPane.setOpaque(true);
+
+        TatsTheme.styleCheckBox(captureObjBox);
+        updateBreadcrumb();
+        TatsTheme.updateStatusPill(statusPill, currentStatusText, currentStatusTone);
+
+        TatsTheme.styleSearchField(searchField, "Search cases");
+        TatsTheme.styleSidebarNavButton(backBtn,
+                TatsIcons.of(TatsIcons.Kind.ARROW_LEFT, 14, TatsTheme.iconDefault()), false);
+        TatsTheme.updateThemeToggleButton(themeBtn);
+
+        TatsTheme.styleSecondaryButton(saveBtn, TatsIcons.of(TatsIcons.Kind.EXPORT, 14, TatsTheme.iconDefault()));
+        TatsTheme.styleSecondaryButton(reportBtn, TatsIcons.of(TatsIcons.Kind.REPORT, 14, TatsTheme.iconDefault()));
+        TatsTheme.styleSecondaryButton(refreshAppsBtn, TatsIcons.of(TatsIcons.Kind.REFRESH, 13, TatsTheme.iconDefault()));
+        TatsTheme.styleRecordButton(recordBtn, isRecording);
+        TatsTheme.styleSecondaryButton(stopBtn, TatsIcons.of(TatsIcons.Kind.STOP, 13, TatsTheme.iconDefault()));
+        TatsTheme.styleRunButton(runBtn, TatsIcons.of(TatsIcons.Kind.PLAY, 13, TatsTheme.primaryInk()));
+
+        TatsTheme.styleGhostButton(upBtn, TatsIcons.of(TatsIcons.Kind.ARROW_UP, 13, TatsTheme.iconDefault()));
+        TatsTheme.styleGhostButton(downBtn, TatsIcons.of(TatsIcons.Kind.ARROW_DOWN, 13, TatsTheme.iconDefault()));
+        TatsTheme.styleDangerGhostButton(deleteBtn, TatsIcons.of(TatsIcons.Kind.TRASH, 13, TatsTheme.crimsonText()));
+        TatsTheme.styleGhostButton(clearBtn, null);
+        TatsTheme.styleGhostButton(genBtn, TatsIcons.of(TatsIcons.Kind.REFRESH, 13, TatsTheme.iconDefault()));
+        TatsTheme.styleSecondaryButton(copyScriptBtn, TatsIcons.of(TatsIcons.Kind.COPY, 13, TatsTheme.iconDefault()));
+        TatsTheme.styleGhostButton(clearLogBtn, null);
+
+        TatsTheme.stylePrimaryButton(saveTcBtn, null);
+        TatsTheme.styleSecondaryButton(newTcBtn, null);
+        TatsTheme.styleSecondaryButton(openTcBtn, null);
+        TatsTheme.styleSecondaryButton(renameTcBtn, null);
+        TatsTheme.styleDangerGhostButton(deleteTcBtn, null);
+
+        TatsTheme.styleTable(stepTable);
+        TableColumnModel cm = stepTable.getColumnModel();
+        cm.getColumn(0).setCellRenderer(TatsTheme.stepCellRenderer(false));
+        cm.getColumn(1).setCellRenderer(TatsTheme.stepCellRenderer(false));
+        cm.getColumn(2).setCellRenderer(TatsTheme.stepCellRenderer(false));
+        cm.getColumn(3).setCellRenderer(TatsTheme.stepCellRenderer(false));
+        cm.getColumn(4).setCellRenderer(TatsTheme.stepCellRenderer(true));
+
+        TatsTheme.styleCodeArea(scriptArea);
+        TatsTheme.styleCodeArea(logArea);
+        TatsTheme.styleScrollPane(stepScroll);
+        TatsTheme.styleScrollPane(scriptScroll);
+        TatsTheme.styleScrollPane(logScroll);
+        TatsTheme.styleScrollPane(tcScroll);
+        TatsTheme.styleSplitPane(mainSplit);
+
+        tcList.setBackground(TatsTheme.rail());
+        tcScroll.getViewport().setBackground(TatsTheme.rail());
+
+        stepsCardPanel.remove(stepsEmptyPanel);
+        stepsEmptyPanel = buildEmptySteps();
+        stepsCardPanel.add(stepsEmptyPanel, "empty");
+        syncStepsView();
+
+        tcCardPanel.remove(tcEmptyPanel);
+        tcEmptyPanel = TatsTheme.emptyState(
+                TatsIcons.Kind.DESKTOP,
+                "No saved cases",
+                "Record steps, then click Save below.",
+                null, null, 155);
+        tcEmptyPanel.setBackground(TatsTheme.rail());
+        tcCardPanel.add(tcEmptyPanel, "empty");
+        tcCards.show(tcCardPanel, tcListModel.isEmpty() ? "empty" : "list");
     }
 
     private void wireActions() {
+        backBtn.addActionListener(e -> dispatchEvent(new WindowEvent(this, WindowEvent.WINDOW_CLOSING)));
         refreshAppsBtn.addActionListener(e -> refreshApps());
         recordBtn.addActionListener(e -> startRecording());
         stopBtn.addActionListener(e -> stopRecording());
-        genBtn.addActionListener(e -> generateScript());
+        genBtn.addActionListener(e -> {
+            generateScript();
+            bottomTabs.setSelectedIndex(1);
+        });
+        copyScriptBtn.addActionListener(e -> {
+            if (!scriptArea.getText().isBlank()) {
+                Toolkit.getDefaultToolkit().getSystemClipboard()
+                        .setContents(new StringSelection(scriptArea.getText()), null);
+                log("Copied Groovy script.");
+            }
+        });
+        clearLogBtn.addActionListener(e -> logArea.setText(""));
         runBtn.addActionListener(e -> runTestCase());
         reportBtn.addActionListener(e -> chooseAndSaveReport());
         saveBtn.addActionListener(e -> saveGroovy());
         clearBtn.addActionListener(e -> {
             stepModel.clear();
             scriptArea.setText("");
-            log("Cleared steps and script.");
+            syncStepsView();
         });
         deleteBtn.addActionListener(e -> deleteSelectedSteps());
         upBtn.addActionListener(e -> moveSelected(-1));
         downBtn.addActionListener(e -> moveSelected(1));
-        stepModel.setOnChange(this::generateScript);
+        stepModel.setOnChange(() -> {
+            syncStepsView();
+            generateScript();
+        });
 
         newTcBtn.addActionListener(e -> newTestCase());
         openTcBtn.addActionListener(e -> openTestCase(tcList.getSelectedValue()));
@@ -245,6 +552,7 @@ public class DesktopMainWindow extends JFrame {
         addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosing(WindowEvent e) {
+                TatsTheme.removeThemeListener(themeListener);
                 try {
                     if (recorder != null) {
                         recorder.stop();
@@ -258,6 +566,21 @@ public class DesktopMainWindow extends JFrame {
                 }
             }
         });
+    }
+
+    private void syncStepsView() {
+        boolean empty = stepModel.getRowCount() == 0;
+        stepsCards.show(stepsCardPanel, empty ? "empty" : "table");
+        clearBtn.setEnabled(!empty && !isRecording);
+        deleteBtn.setEnabled(!empty && !isRecording);
+        upBtn.setEnabled(!empty && !isRecording);
+        downBtn.setEnabled(!empty && !isRecording);
+    }
+
+    private void setStatus(String text, TatsTheme.Tone tone) {
+        currentStatusText = text;
+        currentStatusTone = tone;
+        SwingUtilities.invokeLater(() -> TatsTheme.updateStatusPill(statusPill, text, tone));
     }
 
     private void refreshApps() {
@@ -278,33 +601,32 @@ public class DesktopMainWindow extends JFrame {
         return o == null ? "" : o.toString().trim();
     }
 
-    // ---- Recording ---------------------------------------------------------
-
     private void startRecording() {
         final String app = targetApp();
         if (app.isEmpty()) {
-            log("Pick or type a Target App first.");
+            log("Pick or type a target app first.");
             return;
         }
         setRecordingUi(true);
-        log("Activating '" + app + "' and starting global recorder...");
+        setStatus("Recording", TatsTheme.Tone.RECORD);
+        bottomTabs.setSelectedIndex(0);
         exec.submit(() -> {
             try {
                 recorder = new DesktopRecorder(app, captureObjBox.isSelected(),
-                        step -> SwingUtilities.invokeLater(() -> stepModel.addStep(step)),
+                        step -> SwingUtilities.invokeLater(() -> {
+                            stepModel.addStep(step);
+                            syncStepsView();
+                        }),
                         this::log);
                 recorder.start();
-                if (captureObjBox.isSelected()) {
-                    log("Object capture ON — only clicks INSIDE '" + app + "' are recorded (with their AX object).");
-                } else {
-                    log("Object capture OFF — recording all clicks as coordinates.");
-                }
-                log("Recording. Interact with '" + app + "'. Click Stop when done.");
+                log("Recording '" + app + "'. Click Stop when finished.");
             } catch (Throwable t) {
-                log("ERROR starting recorder: " + t.getMessage());
-                log("If this is a permission error, enable TATS in System Settings ▸ Privacy & Security ▸ Accessibility.");
+                log("Recorder error: " + t.getMessage());
                 recorder = null;
-                SwingUtilities.invokeLater(() -> setRecordingUi(false));
+                SwingUtilities.invokeLater(() -> {
+                    setRecordingUi(false);
+                    setStatus("Error", TatsTheme.Tone.DANGER);
+                });
             }
         });
     }
@@ -322,15 +644,15 @@ public class DesktopMainWindow extends JFrame {
                 recorder = null;
                 SwingUtilities.invokeLater(() -> {
                     setRecordingUi(false);
+                    setStatus("Ready", TatsTheme.Tone.NEUTRAL);
+                    syncStepsView();
                     generateScript();
-                    log("Stopped. " + stepModel.getRowCount() + " steps captured.");
+                    log("Stopped. " + stepModel.getRowCount() + " step(s) captured.");
                     promptSaveAsTestCase();
                 });
             }
         });
     }
-
-    // ---- Steps -------------------------------------------------------------
 
     private void generateScript() {
         scriptArea.setText(generator.generate(stepModel.getSteps()));
@@ -342,12 +664,8 @@ public class DesktopMainWindow extends JFrame {
             stepTable.getCellEditor().stopCellEditing();
         }
         int[] rows = stepTable.getSelectedRows();
-        if (rows.length == 0) {
-            log("Select step(s) to delete.");
-            return;
-        }
+        if (rows.length == 0) { return; }
         stepModel.removeRows(rows);
-        log("Deleted " + rows.length + " step(s); script regenerated.");
     }
 
     private void moveSelected(int dir) {
@@ -355,9 +673,7 @@ public class DesktopMainWindow extends JFrame {
             stepTable.getCellEditor().stopCellEditing();
         }
         int[] rows = stepTable.getSelectedRows();
-        if (rows.length == 0) {
-            return;
-        }
+        if (rows.length == 0) { return; }
         int[] moved = dir < 0 ? stepModel.moveUp(rows) : stepModel.moveDown(rows);
         stepTable.clearSelection();
         for (int r : moved) {
@@ -365,12 +681,8 @@ public class DesktopMainWindow extends JFrame {
         }
     }
 
-    // ---- Test cases --------------------------------------------------------
-
     private void promptSaveAsTestCase() {
-        if (stepModel.getRowCount() == 0) {
-            return;
-        }
+        if (stepModel.getRowCount() == 0) { return; }
         String msg = currentTestCaseName == null
                 ? "Save this recording as a Test Case?"
                 : "Update test case '" + currentTestCaseName + "' with this recording?";
@@ -384,9 +696,7 @@ public class DesktopMainWindow extends JFrame {
         String name = currentTestCaseName;
         if (name == null || name.isBlank()) {
             name = JOptionPane.showInputDialog(this, "Test case name:", "TC_" + LocalDateTime.now().format(TS_FILE));
-            if (name == null || name.isBlank()) {
-                return;
-            }
+            if (name == null || name.isBlank()) { return; }
             name = name.trim();
         }
         TestCase tc = new TestCase();
@@ -398,24 +708,22 @@ public class DesktopMainWindow extends JFrame {
             refreshTestCases();
             tcList.setSelectedValue(name, true);
             updateTitle();
-            log("Saved test case '" + name + "' (" + tc.getSteps().size() + " steps).");
+            log("Saved '" + name + "'.");
         } catch (IOException ex) {
             log("Save error: " + ex.getMessage());
         }
     }
 
     private void openTestCase(String name) {
-        if (name == null) {
-            log("Select a test case to open (or double-click).");
-            return;
-        }
+        if (name == null) { return; }
         try {
             TestCase tc = testCaseStore.load(name);
             stepModel.setSteps(tc.getSteps());
             currentTestCaseName = tc.getName() == null ? name : tc.getName();
+            syncStepsView();
             generateScript();
             updateTitle();
-            log("Opened test case '" + name + "' (" + tc.getSteps().size() + " steps).");
+            log("Opened '" + name + "'.");
         } catch (IOException ex) {
             log("Open error: " + ex.getMessage());
         }
@@ -423,18 +731,13 @@ public class DesktopMainWindow extends JFrame {
 
     private void renameTestCase() {
         String name = tcList.getSelectedValue();
-        if (name == null) {
-            log("Select a test case to rename.");
-            return;
-        }
+        if (name == null) { return; }
         String newName = JOptionPane.showInputDialog(this, "New name for '" + name + "':", name);
-        if (newName == null || newName.trim().isEmpty() || newName.trim().equals(name)) {
-            return;
-        }
+        if (newName == null || newName.trim().isEmpty() || newName.trim().equals(name)) { return; }
         newName = newName.trim();
         try {
             if (testCaseStore.exists(newName)
-                    && JOptionPane.showConfirmDialog(this, "'" + newName + "' exists. Overwrite?", "Confirm",
+                    && JOptionPane.showConfirmDialog(this, "'" + newName + "' exists. Replace it?", "Confirm",
                     JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) {
                 return;
             }
@@ -445,7 +748,6 @@ public class DesktopMainWindow extends JFrame {
             }
             refreshTestCases();
             tcList.setSelectedValue(newName, true);
-            log("Renamed '" + name + "' to '" + newName + "'.");
         } catch (IOException ex) {
             log("Rename error: " + ex.getMessage());
         }
@@ -453,11 +755,8 @@ public class DesktopMainWindow extends JFrame {
 
     private void deleteTestCase() {
         String name = tcList.getSelectedValue();
-        if (name == null) {
-            log("Select a test case to delete.");
-            return;
-        }
-        if (JOptionPane.showConfirmDialog(this, "Delete test case '" + name + "'?", "Confirm",
+        if (name == null) { return; }
+        if (JOptionPane.showConfirmDialog(this, "Delete test case '" + name + "'?", "Confirm Delete",
                 JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) {
             return;
         }
@@ -468,7 +767,6 @@ public class DesktopMainWindow extends JFrame {
                 updateTitle();
             }
             refreshTestCases();
-            log("Deleted test case '" + name + "'.");
         } catch (IOException ex) {
             log("Delete error: " + ex.getMessage());
         }
@@ -478,42 +776,47 @@ public class DesktopMainWindow extends JFrame {
         stepModel.clear();
         scriptArea.setText("");
         currentTestCaseName = null;
+        syncStepsView();
         updateTitle();
-        log("New test case. Record steps, then Save.");
     }
 
     private void refreshTestCases() {
         try {
-            List<String> names = testCaseStore.list();
-            tcListModel.clear();
-            for (String n : names) {
-                tcListModel.addElement(n);
-            }
+            allTestCases.clear();
+            allTestCases.addAll(testCaseStore.list());
+            applyCaseFilter();
         } catch (IOException ex) {
             log("List error: " + ex.getMessage());
         }
     }
 
-    // ---- Running & reports -------------------------------------------------
+    private void applyCaseFilter() {
+        String q = searchField.getText() == null ? "" : searchField.getText().trim().toLowerCase();
+        tcListModel.clear();
+        for (String n : allTestCases) {
+            if (q.isEmpty() || n.toLowerCase().contains(q)) {
+                tcListModel.addElement(n);
+            }
+        }
+        tcCards.show(tcCardPanel, tcListModel.isEmpty() ? "empty" : "list");
+    }
 
     private void runTestCase() {
         final List<Step> steps = stepModel.getSteps();
         if (steps.isEmpty()) {
-            log("No steps to run — record or open a test case first.");
+            log("No steps to run.");
             return;
         }
         final int retries = (Integer) retrySpinner.getValue();
-        final String name = currentTestCaseName == null ? "(unsaved)" : currentTestCaseName;
+        final String name = currentTestCaseName == null ? "unsaved" : currentTestCaseName;
         final String startedAt = LocalDateTime.now().format(TS_HUMAN);
         setRunning(true);
-        log("");
-        log("################ RUN '" + name + "' (desktop) ################");
-        // Minimize TATS so its window doesn't cover the target app — otherwise the
-        // per-step screenshots (full-screen) would show TATS instead of the app.
+        setStatus("Running", TatsTheme.Tone.BRAND);
+        bottomTabs.setSelectedIndex(0);
         setExtendedState(Frame.ICONIFIED);
         exec.submit(() -> {
             try {
-                Thread.sleep(450); // let the window actually minimize before the first screenshot
+                Thread.sleep(450);
             } catch (InterruptedException ignored) {
                 Thread.currentThread().interrupt();
             }
@@ -527,17 +830,20 @@ public class DesktopMainWindow extends JFrame {
                 sr.totalDurationMs = rr.totalDurationMs;
                 sr.reports.add(rr);
                 lastReport = sr;
+                boolean allPassed = sr.passedTestCases() == sr.totalTestCases();
                 SwingUtilities.invokeLater(() -> {
                     restoreWindow();
                     setRunning(false);
                     reportBtn.setEnabled(true);
-                    log("===== DONE: " + sr.passedTestCases() + "/" + sr.totalTestCases() + " test case(s) passed =====");
+                    setStatus(allPassed ? "Passed" : "Failed",
+                            allPassed ? TatsTheme.Tone.SUCCESS : TatsTheme.Tone.DANGER);
                     promptSaveReport(sr.passedTestCases(), sr.totalTestCases());
                 });
             } catch (Throwable t) {
                 SwingUtilities.invokeLater(() -> {
                     restoreWindow();
                     setRunning(false);
+                    setStatus("Failed", TatsTheme.Tone.DANGER);
                     log("Run error: " + t.getMessage());
                 });
             }
@@ -549,40 +855,27 @@ public class DesktopMainWindow extends JFrame {
         int ch = JOptionPane.showOptionDialog(this, "Run finished: " + passed + "/" + total + " passed.\nSave report now?",
                 "Run Complete", JOptionPane.DEFAULT_OPTION,
                 passed == total ? JOptionPane.INFORMATION_MESSAGE : JOptionPane.WARNING_MESSAGE, null, opts, opts[0]);
-        if (ch == 0) {
-            saveReport("html");
-        } else if (ch == 1) {
-            saveReport("pdf");
-        }
+        if (ch == 0) { saveReport("html"); }
+        else if (ch == 1) { saveReport("pdf"); }
     }
 
     private void chooseAndSaveReport() {
-        if (lastReport == null) {
-            log("Run a test first to generate a report.");
-            return;
-        }
+        if (lastReport == null) { return; }
         Object[] opts = {"HTML", "PDF"};
         int ch = JOptionPane.showOptionDialog(this, "Choose report format:", "Save Report",
                 JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, opts, opts[0]);
-        if (ch == 0) {
-            saveReport("html");
-        } else if (ch == 1) {
-            saveReport("pdf");
-        }
+        if (ch == 0) { saveReport("html"); }
+        else if (ch == 1) { saveReport("pdf"); }
     }
 
     private void saveReport(String format) {
-        if (lastReport == null) {
-            return;
-        }
+        if (lastReport == null) { return; }
         try {
             project.ensureDirs();
             String base = sanitize(lastReport.name) + "_" + LocalDateTime.now().format(TS_FILE) + "." + format;
             JFileChooser fc = new JFileChooser(project.reports().toFile());
             fc.setSelectedFile(new File(base));
-            if (fc.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) {
-                return;
-            }
+            if (fc.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) { return; }
             Path out = fc.getSelectedFile().toPath();
             if ("pdf".equals(format)) {
                 reportGenerator.writePdf(lastReport, out);
@@ -627,6 +920,8 @@ public class DesktopMainWindow extends JFrame {
     }
 
     private void setRecordingUi(boolean recording) {
+        this.isRecording = recording;
+        TatsTheme.styleRecordButton(recordBtn, recording);
         recordBtn.setEnabled(!recording);
         stopBtn.setEnabled(recording);
         appCombo.setEnabled(!recording);
@@ -634,9 +929,11 @@ public class DesktopMainWindow extends JFrame {
         captureObjBox.setEnabled(!recording);
         runBtn.setEnabled(!recording);
         genBtn.setEnabled(!recording);
-        deleteBtn.setEnabled(!recording);
-        upBtn.setEnabled(!recording);
-        downBtn.setEnabled(!recording);
+        boolean hasRows = stepModel.getRowCount() > 0;
+        deleteBtn.setEnabled(!recording && hasRows);
+        upBtn.setEnabled(!recording && hasRows);
+        downBtn.setEnabled(!recording && hasRows);
+        clearBtn.setEnabled(!recording && hasRows);
     }
 
     private void setRunning(boolean running) {
@@ -645,9 +942,15 @@ public class DesktopMainWindow extends JFrame {
         genBtn.setEnabled(!running);
     }
 
+    private void updateBreadcrumb() {
+        String caseName = currentTestCaseName == null ? "Unsaved case" : currentTestCaseName;
+        TatsTheme.updateBreadcrumb(breadcrumb, "TATS", project.getName(), caseName);
+    }
+
     private void updateTitle() {
-        setTitle("TATS — " + project.getName() + " (Desktop)  ·  "
-                + (currentTestCaseName == null ? "(unsaved test case)" : currentTestCaseName));
+        String caseName = currentTestCaseName == null ? "Unsaved case" : currentTestCaseName;
+        setTitle("TATS - " + project.getName() + " / " + caseName);
+        updateBreadcrumb();
     }
 
     private static String sanitize(String s) {
@@ -661,20 +964,15 @@ public class DesktopMainWindow extends JFrame {
         });
     }
 
-    /** Steps table: #, Action, Target (coords/app/key), Value, Label. Value/Label editable. */
     private static class StepTableModel extends AbstractTableModel {
-        private final String[] cols = {"#", "Action", "Target", "Value", "Label"};
+        private final String[] cols = {"#", "Action", "Label", "Value", "Target"};
         private final List<Step> steps = new ArrayList<>();
         private Runnable onChange;
 
-        void setOnChange(Runnable r) {
-            this.onChange = r;
-        }
+        void setOnChange(Runnable r) { this.onChange = r; }
 
         private void notifyChange() {
-            if (onChange != null) {
-                onChange.run();
-            }
+            if (onChange != null) { onChange.run(); }
         }
 
         void addStep(Step s) {
@@ -685,27 +983,21 @@ public class DesktopMainWindow extends JFrame {
 
         void setSteps(List<Step> ns) {
             steps.clear();
-            if (ns != null) {
-                steps.addAll(ns);
-            }
+            if (ns != null) { steps.addAll(ns); }
             fireTableDataChanged();
         }
 
         void clear() {
             int n = steps.size();
             steps.clear();
-            if (n > 0) {
-                fireTableRowsDeleted(0, n - 1);
-            }
+            if (n > 0) { fireTableRowsDeleted(0, n - 1); }
         }
 
         void removeRows(int[] rows) {
             int[] s = rows.clone();
             Arrays.sort(s);
             for (int i = s.length - 1; i >= 0; i--) {
-                if (s[i] >= 0 && s[i] < steps.size()) {
-                    steps.remove(s[i]);
-                }
+                if (s[i] >= 0 && s[i] < steps.size()) { steps.remove(s[i]); }
             }
             fireTableDataChanged();
             notifyChange();
@@ -714,16 +1006,10 @@ public class DesktopMainWindow extends JFrame {
         int[] moveUp(int[] rows) {
             int[] s = rows.clone();
             Arrays.sort(s);
-            if (s.length == 0 || s[0] == 0) {
-                return s;
-            }
-            for (int r : s) {
-                Collections.swap(steps, r, r - 1);
-            }
+            if (s.length == 0 || s[0] == 0) { return s; }
+            for (int r : s) { Collections.swap(steps, r, r - 1); }
             int[] m = new int[s.length];
-            for (int i = 0; i < s.length; i++) {
-                m[i] = s[i] - 1;
-            }
+            for (int i = 0; i < s.length; i++) { m[i] = s[i] - 1; }
             fireTableDataChanged();
             notifyChange();
             return m;
@@ -732,39 +1018,19 @@ public class DesktopMainWindow extends JFrame {
         int[] moveDown(int[] rows) {
             int[] s = rows.clone();
             Arrays.sort(s);
-            if (s.length == 0 || s[s.length - 1] == steps.size() - 1) {
-                return s;
-            }
-            for (int i = s.length - 1; i >= 0; i--) {
-                Collections.swap(steps, s[i], s[i] + 1);
-            }
+            if (s.length == 0 || s[s.length - 1] == steps.size() - 1) { return s; }
+            for (int i = s.length - 1; i >= 0; i--) { Collections.swap(steps, s[i], s[i] + 1); }
             int[] m = new int[s.length];
-            for (int i = 0; i < s.length; i++) {
-                m[i] = s[i] + 1;
-            }
+            for (int i = 0; i < s.length; i++) { m[i] = s[i] + 1; }
             fireTableDataChanged();
             notifyChange();
             return m;
         }
 
-        List<Step> getSteps() {
-            return new ArrayList<>(steps);
-        }
-
-        @Override
-        public int getRowCount() {
-            return steps.size();
-        }
-
-        @Override
-        public int getColumnCount() {
-            return cols.length;
-        }
-
-        @Override
-        public String getColumnName(int c) {
-            return cols[c];
-        }
+        List<Step> getSteps() { return new ArrayList<>(steps); }
+        @Override public int getRowCount() { return steps.size(); }
+        @Override public int getColumnCount() { return cols.length; }
+        @Override public String getColumnName(int c) { return cols[c]; }
 
         @Override
         public Object getValueAt(int r, int c) {
@@ -772,9 +1038,9 @@ public class DesktopMainWindow extends JFrame {
             return switch (c) {
                 case 0 -> r + 1;
                 case 1 -> s.getAction();
-                case 2 -> target(s);
+                case 2 -> s.getLabel();
                 case 3 -> s.getValue();
-                case 4 -> s.getLabel();
+                case 4 -> target(s);
                 default -> "";
             };
         }
@@ -782,9 +1048,7 @@ public class DesktopMainWindow extends JFrame {
         private String target(Step s) {
             return switch (s.getAction()) {
                 case D_CLICK, D_DOUBLE_CLICK, D_RIGHT_CLICK -> {
-                    if (!s.getAxId().isEmpty()) {
-                        yield "#" + s.getAxId();
-                    }
+                    if (!s.getAxId().isEmpty()) { yield "#" + s.getAxId(); }
                     if (!s.getAxRole().isEmpty()) {
                         yield s.getAxRole() + (s.getAxTitle().isEmpty() ? "" : " \"" + s.getAxTitle() + "\"");
                     }
@@ -796,27 +1060,16 @@ public class DesktopMainWindow extends JFrame {
             };
         }
 
-        @Override
-        public Class<?> getColumnClass(int c) {
-            return c == 0 ? Integer.class : Object.class;
-        }
-
-        @Override
-        public boolean isCellEditable(int r, int c) {
-            return c == 3 || c == 4; // Value, Label
-        }
+        @Override public Class<?> getColumnClass(int c) { return c == 0 ? Integer.class : Object.class; }
+        @Override public boolean isCellEditable(int r, int c) { return c == 2 || c == 3; }
 
         @Override
         public void setValueAt(Object v, int r, int c) {
             Step s = steps.get(r);
             String val = v == null ? "" : v.toString();
-            if (c == 3) {
-                s.setValue(val);
-            } else if (c == 4) {
-                s.setLabel(val);
-            } else {
-                return;
-            }
+            if (c == 2) { s.setLabel(val); }
+            else if (c == 3) { s.setValue(val); }
+            else { return; }
             fireTableCellUpdated(r, c);
             notifyChange();
         }
